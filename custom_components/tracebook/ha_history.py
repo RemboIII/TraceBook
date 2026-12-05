@@ -1030,6 +1030,72 @@ def _build_day(
         else:
             merged_parts.append(part)
 
+    # A short hop between two visits can leave only one point outside both
+    # visits, which is not enough to build a journey.  Add it explicitly so
+    # the transport between the two visits is still on the timeline.
+    connector_parts: list[tuple[list[Point], float, float, float, str]] = []
+    for first, second in zip(visits, visits[1:]):
+        start_time = datetime.fromisoformat(first["end"])
+        end_time = datetime.fromisoformat(second["start"])
+        gap = (end_time - start_time).total_seconds()
+        if gap <= 0 or gap > 30 * 60:
+            continue
+        distance = _distance_m(
+            (float(first["latitude"]), float(first["longitude"])),
+            (float(second["latitude"]), float(second["longitude"])),
+        )
+        if distance < JOURNEY_MIN_METERS:
+            continue
+        if any(
+            part[0][-1].time > start_time and part[0][0].time < end_time
+            for part in merged_parts
+        ):
+            continue
+        between = [
+            point for point in day_points if start_time < point.time < end_time
+        ]
+        segment = [
+            Point(
+                start_time,
+                float(first["latitude"]),
+                float(first["longitude"]),
+                None,
+                None,
+            ),
+            *between,
+            Point(
+                end_time,
+                float(second["latitude"]),
+                float(second["longitude"]),
+                None,
+                None,
+            ),
+        ]
+        distance_m, duration_s, p75 = _journey_stats(segment)
+        if distance_m < JOURNEY_MIN_METERS or duration_s <= 0:
+            continue
+        mode = _journey_mode(distance_m, duration_s, p75)
+        device_speeds = sorted(
+            point.speed
+            for point in between
+            if point.speed is not None and point.speed > 0.5
+        )
+        if device_speeds:
+            speed_kmh = device_speeds[int(len(device_speeds) * 0.75)] * 3.6
+            if speed_kmh <= 7:
+                mode = "walking"
+            elif speed_kmh <= 20:
+                mode = "cycling"
+            else:
+                mode = "driving"
+        if mode is None:
+            continue
+        connector_parts.append((segment, distance_m, duration_s, p75, mode))
+    if connector_parts:
+        merged_parts = sorted(
+            merged_parts + connector_parts, key=lambda part: part[0][0].time
+        )
+
     journeys: list[dict[str, Any]] = []
     routes: list[dict[str, Any]] = []
     journey_index = 0
