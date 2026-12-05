@@ -2,7 +2,7 @@
  * A Google Timeline-style day view backed by the local TraceBook archive.
  */
 
-const CARD_VERSION = "0.3.3";
+const CARD_VERSION = "0.3.4";
 
 //: Text search in the visit editor only looks this far from the visit.
 const MAX_PLACE_SEARCH_METERS = 250;
@@ -485,6 +485,7 @@ const EN_TEXT = {
     "This note is stored in Home Assistant only.",
   "Opslaan": "Save",
   "Bijv. Boswandeling met Rubbel": "E.g. Forest walk with the dog",
+  "Bijv. Yelle opgehaald": "E.g. Picked up Yelle",
   "Kaart kon niet worden geladen": "Could not load the map",
   "Geen tracker gekoppeld voor deze kaart": "No tracker linked to this card",
   "Geen bezoek gevonden binnen de zoekstraal": "No visit found within the search radius",
@@ -3126,6 +3127,7 @@ class TraceBookCard extends HTMLElement {
           }
         : null,
       name: visit.editable_name || "",
+      note: visit.note || "",
       query: "",
       options: [],
       placesLoading: true,
@@ -3555,6 +3557,11 @@ class TraceBookCard extends HTMLElement {
           <input id="dt-custom-name" class="dt-input" type="text" maxlength="120"
             value="${esc(edit.name)}" placeholder="Eigen naam voor dit bezoek">
           <div class="dt-hint">Laat leeg om de naam van de gekozen plek te gebruiken.</div>
+
+          <label class="dt-label" for="dt-visit-note">Opmerking (optioneel)</label>
+          <textarea id="dt-visit-note" class="dt-input dt-textarea" maxlength="280"
+            placeholder="Bijv. Yelle opgehaald">${esc(edit.note)}</textarea>
+          <div class="dt-hint">Deze opmerking wordt alleen in Home Assistant bewaard.</div>
         </div>
 
         <div class="dt-dlg-actions">
@@ -3735,8 +3742,10 @@ class TraceBookCard extends HTMLElement {
     const edit = this._edit;
     const visit = edit.visit;
 
-    const nameInput = this._modal.querySelector(".dt-input");
+    const nameInput = this._modal.querySelector("#dt-custom-name");
     const name = nameInput ? nameInput.value.trim() : edit.name || "";
+    const noteInput = this._modal.querySelector("#dt-visit-note");
+    const note = noteInput ? noteInput.value.trim() : edit.note || "";
 
     const updates = { status: "confirmed" };
     const isContact = Boolean(edit.selected?.contact);
@@ -3770,6 +3779,9 @@ class TraceBookCard extends HTMLElement {
     }
     if (name !== (visit.editable_name || "")) {
       updates.name = name;
+    }
+    if (note !== (visit.note || "")) {
+      updates.note = note;
     }
 
     const saveButton = this._modal.querySelector('[data-action="save-visit"]');
