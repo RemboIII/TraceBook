@@ -35,6 +35,7 @@ STAY_MERGE_RADIUS_M = 200
 STAY_MERGE_GAP_MINUTES = 30
 STAY_EDGE_SPEED_MPS = 1.0
 STAY_MAX_AVG_MPS = 0.5
+STAY_MERGE_MAX_SHIFT_M = 100
 ZONE_MERGE_GAP_MINUTES = 10
 ZONE_MERGE_SLACK_M = 50
 PLACE_RADIUS_M = 300
@@ -282,6 +283,32 @@ def _step_speed_mps(first: Point, second: Point) -> float:
     )
 
 
+def _moved_between(
+    first_latitude: float,
+    first_longitude: float,
+    first_end: datetime,
+    second_latitude: float,
+    second_longitude: float,
+    second_start: datetime,
+) -> bool:
+    """Return True when the gap between two stays shows real movement.
+
+    A GPS dropout at one place leaves the two centres close together, while
+    two nearby shops with a short walk between them move much faster than
+    standing still.  Only merge in the first case.
+    """
+    distance = _distance_m(
+        (first_latitude, first_longitude),
+        (second_latitude, second_longitude),
+    )
+    if distance <= STAY_MERGE_MAX_SHIFT_M:
+        return False
+    seconds = (second_start - first_end).total_seconds()
+    if seconds <= 0:
+        return True
+    return distance / seconds > STAY_MAX_AVG_MPS
+
+
 def _gps_stays(
     points: list[Point],
     occupied: list[tuple[datetime, datetime]],
@@ -378,6 +405,14 @@ def _gps_stays(
             <= STAY_MERGE_RADIUS_M
             and (stay["start"] - merged[-1]["end"])
             <= timedelta(minutes=STAY_MERGE_GAP_MINUTES)
+            and not _moved_between(
+                merged[-1]["latitude"],
+                merged[-1]["longitude"],
+                merged[-1]["end"],
+                stay["latitude"],
+                stay["longitude"],
+                stay["start"],
+            )
         ):
             previous = merged[-1]
             total = previous["count"] + stay["count"]
@@ -674,6 +709,14 @@ def _merge_visits_without_journey(
                 (visit["latitude"], visit["longitude"]),
             )
             <= 300
+            and not _moved_between(
+                previous["latitude"],
+                previous["longitude"],
+                previous_end,
+                visit["latitude"],
+                visit["longitude"],
+                current_start,
+            )
         )
         if same_place and gap <= timedelta(minutes=90) and not has_journey:
             previous["end"] = visit["end"]
