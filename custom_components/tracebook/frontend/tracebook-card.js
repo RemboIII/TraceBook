@@ -2,7 +2,7 @@
  * A Google Timeline-style day view backed by the local TraceBook archive.
  */
 
-const CARD_VERSION = "0.3.4";
+const CARD_VERSION = "0.3.5";
 
 //: Text search in the visit editor only looks this far from the visit.
 const MAX_PLACE_SEARCH_METERS = 250;
@@ -456,7 +456,7 @@ const EN_TEXT = {
   "Geen plekken gevonden.": "No places found.",
   "Zoek een plek om te zien of en hoe vaak je er geweest bent.":
     "Search for a place to see whether and how often you have been there.",
-  "Bijv. Apollopad of een winkel…": "E.g. Main Street or a shop…",
+  "Bijv. Dorpsplein of een winkel…": "E.g. Town square or a shop…",
   "Bewaar als plek": "Save as place",
   "Al bewaard": "Already saved",
   "Sluiten": "Close",
@@ -484,8 +484,8 @@ const EN_TEXT = {
   "Deze opmerking wordt alleen in Home Assistant bewaard.":
     "This note is stored in Home Assistant only.",
   "Opslaan": "Save",
-  "Bijv. Boswandeling met Rubbel": "E.g. Forest walk with the dog",
-  "Bijv. Yelle opgehaald": "E.g. Picked up Yelle",
+  "Bijv. Wandeling door het park": "E.g. Walk through the park",
+  "Bijv. Pakket opgehaald": "E.g. Picked up a parcel",
   "Kaart kon niet worden geladen": "Could not load the map",
   "Geen tracker gekoppeld voor deze kaart": "No tracker linked to this card",
   "Geen bezoek gevonden binnen de zoekstraal": "No visit found within the search radius",
@@ -1677,7 +1677,7 @@ class TraceBookCard extends HTMLElement {
       </div>
       <div class="dt-placesrow">
         <input class="dt-input dt-placesinput" type="search" autocomplete="off"
-          placeholder="Bijv. Apollopad of een winkel…" value="${esc(state.query || "")}">
+          placeholder="Bijv. Dorpsplein of een winkel…" value="${esc(state.query || "")}">
         <button class="dt-btn dt-primary" data-action="places-run" ${
           state.loading ? "disabled" : ""
         }>
@@ -3560,7 +3560,7 @@ class TraceBookCard extends HTMLElement {
 
           <label class="dt-label" for="dt-visit-note">Opmerking (optioneel)</label>
           <textarea id="dt-visit-note" class="dt-input dt-textarea" maxlength="280"
-            placeholder="Bijv. Yelle opgehaald">${esc(edit.note)}</textarea>
+            placeholder="Bijv. Pakket opgehaald">${esc(edit.note)}</textarea>
           <div class="dt-hint">Deze opmerking wordt alleen in Home Assistant bewaard.</div>
         </div>
 
@@ -3992,7 +3992,7 @@ class TraceBookCard extends HTMLElement {
 
           <label class="dt-label" for="dt-journey-note">Opmerking (optioneel)</label>
           <textarea id="dt-journey-note" class="dt-input dt-textarea" maxlength="280"
-            placeholder="Bijv. Boswandeling met Rubbel">${esc(edit.note)}</textarea>
+            placeholder="Bijv. Wandeling door het park">${esc(edit.note)}</textarea>
           <div class="dt-hint">Deze opmerking wordt alleen in Home Assistant bewaard.</div>
 
           ${
