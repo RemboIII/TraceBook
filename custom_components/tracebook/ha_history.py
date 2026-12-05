@@ -29,7 +29,8 @@ from .const import DOMAIN, MODE_COLORS
 _LOGGER = logging.getLogger(__name__)
 
 STAY_RADIUS_M = 120
-STAY_MIN_MINUTES = 8
+STAY_MIN_MINUTES = 4
+STAY_MIN_TRIMMED_MINUTES = 3
 STAY_MERGE_RADIUS_M = 200
 STAY_MERGE_GAP_MINUTES = 30
 STAY_EDGE_SPEED_MPS = 1.0
@@ -332,7 +333,7 @@ def _gps_stays(
                 finish -= 1
             if (
                 free[finish].time - free[begin].time
-                >= timedelta(minutes=STAY_MIN_MINUTES)
+                >= timedelta(minutes=STAY_MIN_TRIMMED_MINUTES)
             ):
                 segment = free[begin : finish + 1]
                 seconds = (segment[-1].time - segment[0].time).total_seconds()
@@ -973,6 +974,11 @@ def _build_day(
             and merged_parts[-1][4] == part[4]
             and (part[0][0].time - merged_parts[-1][0][-1].time)
             <= timedelta(minutes=10)
+            and not any(
+                merged_parts[-1][0][-1].time < begin
+                and finish < part[0][0].time
+                for begin, finish in visit_times
+            )
         ):
             previous = merged_parts[-1]
             combined = previous[0] + part[0]
