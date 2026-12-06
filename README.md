@@ -1,6 +1,6 @@
 # TraceBook
 
-> **Version 0.3.5.**
+> **Version 0.3.6.**
 
 A Google Timeline-style day view for Home Assistant, built on a local SQLite
 archive. TraceBook stores every location report from your device trackers
