@@ -213,7 +213,18 @@ async def build_local_day(
         )
 
     places = _archive_places(await archive.async_places(limit=500))
-    payload = _build_day(hass, entity_id, day, points, places, tz)
+    rail_clues = None
+    if points:
+        margin = 0.01
+        rail_clues = await archive.async_rail_clues(
+            min(point.latitude for point in points) - margin,
+            max(point.latitude for point in points) + margin,
+            min(point.longitude for point in points) - margin,
+            max(point.longitude for point in points) + margin,
+        )
+    payload = _build_day(
+        hass, entity_id, day, points, places, tz, rail_clues
+    )
     _rekey_day(hass, entity_id, payload)
     if bool((hass.data.get("tracebook") or {}).get("geocode", True)):
         await _async_apply_geocoding(hass, payload)

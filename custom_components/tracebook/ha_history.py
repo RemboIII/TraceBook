@@ -41,11 +41,9 @@ ZONE_MERGE_SLACK_M = 50
 PLACE_RADIUS_M = 300
 JOURNEY_MIN_METERS = 50
 JOURNEY_MIN_AVG_KMH = 1.0
-TRAIN_MIN_METERS = 8000
-TRAIN_MIN_SECONDS = 480
-TRAIN_MIN_AVG_KMH = 70
-TRAIN_MIN_P75_KMH = 115
-TRAIN_MAX_STRAIGHTNESS = 1.06
+RAIL_STATION_RADIUS_M = 400
+TRAIN_STATION_MIN_METERS = 1000
+TRAIN_STATION_MIN_AVG_KMH = 30
 HOME_RADIUS_M = 150
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/reverse"
 NOMINATIM_MIN_INTERVAL = 1.1
@@ -475,35 +473,44 @@ def _nearest_place(
     return best
 
 
-def _path_straightness(points: list[Point]) -> float | None:
-    """Return path length divided by the distance between its endpoints.
-
-    A train follows a nearly straight line between two stations, while a car
-    follows roads with turns, ramps and detours.
-    """
-    if len(points) < 2:
-        return None
-    direct = _distance_m(
-        (points[0].latitude, points[0].longitude),
-        (points[-1].latitude, points[-1].longitude),
-    )
-    if direct <= 1:
-        return None
-    path = sum(
+def _near_rail_station(
+    point: Point, rail_clues: list[tuple[float, float]]
+) -> bool:
+    """Return True when the point is inside a railway station area."""
+    return any(
         _distance_m(
-            (first.latitude, first.longitude),
-            (second.latitude, second.longitude),
+            (point.latitude, point.longitude), (latitude, longitude)
         )
-        for first, second in zip(points, points[1:])
+        <= RAIL_STATION_RADIUS_M
+        for latitude, longitude in rail_clues
     )
-    return path / direct
+
+
+def _is_station_train(
+    segment: list[Point],
+    distance_m: float,
+    duration_s: float,
+    rail_clues: list[tuple[float, float]] | None,
+) -> bool:
+    """Return True when a trip starts and ends at a railway station.
+
+    Platform and station nodes from the local OpenStreetMap index mark the
+    station areas. A train is the only transport that both departs and
+    arrives inside a station while moving at least a kilometre at speed.
+    """
+    if not rail_clues or len(segment) < 2 or duration_s <= 0:
+        return False
+    if distance_m < TRAIN_STATION_MIN_METERS:
+        return False
+    if distance_m / duration_s * 3.6 < TRAIN_STATION_MIN_AVG_KMH:
+        return False
+    return _near_rail_station(
+        segment[0], rail_clues
+    ) and _near_rail_station(segment[-1], rail_clues)
 
 
 def _journey_mode(
-    distance_m: float,
-    duration_s: float,
-    p75_kmh: float,
-    straightness: float | None = None,
+    distance_m: float, duration_s: float, p75_kmh: float
 ) -> str | None:
     if duration_s <= 0:
         return None
@@ -511,15 +518,6 @@ def _journey_mode(
     if distance_m < JOURNEY_MIN_METERS or average < JOURNEY_MIN_AVG_KMH:
         return None
     speed = p75_kmh if p75_kmh > 0 else average
-    if (
-        straightness is not None
-        and distance_m >= TRAIN_MIN_METERS
-        and duration_s >= TRAIN_MIN_SECONDS
-        and average >= TRAIN_MIN_AVG_KMH
-        and speed >= TRAIN_MIN_P75_KMH
-        and straightness <= TRAIN_MAX_STRAIGHTNESS
-    ):
-        return "train"
     if speed <= 7:
         return "walking"
     if speed <= 20:
@@ -961,6 +959,7 @@ def _build_day(
     points: list[Point],
     places: list[dict[str, Any]],
     tz: ZoneInfo,
+    rail_clues: list[tuple[float, float]] | None = None,
 ) -> dict[str, Any]:
     global _home_coordinates_cache
 
@@ -1043,9 +1042,9 @@ def _build_day(
             if len(segment) < 2:
                 continue
             distance, duration, p75 = _journey_stats(segment)
-            mode = _journey_mode(
-                distance, duration, p75, _path_straightness(segment)
-            )
+            mode = _journey_mode(distance, duration, p75)
+            if _is_station_train(segment, distance, duration, rail_clues):
+                mode = "train"
             if mode is None:
                 continue
             parts.append((segment, distance, duration, p75, mode))
