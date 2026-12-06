@@ -38,11 +38,36 @@ def _entry(hass: HomeAssistant, entity_id: str) -> dict[str, Any] | None:
     return _trackers(hass).get(entity_id)
 
 
-def _check_access(hass: HomeAssistant, connection, entity_id: str) -> bool:
-    """Family timelines are admin-only; the own timeline needs authorization."""
+def _self_family_access(hass: HomeAssistant, connection, entity_id: str) -> bool:
+    """Return True when the signed-in user owns this family tracker."""
+    user = getattr(connection, "user", None)
+    user_id = getattr(user, "id", None)
+    if not user_id:
+        return False
+    for state in hass.states.async_all("person"):
+        if state.attributes.get("user_id") != user_id:
+            continue
+        if state.attributes.get("source") == entity_id:
+            return True
+        if entity_id in (state.attributes.get("device_trackers") or []):
+            return True
+    return False
+
+
+def _check_access(
+    hass: HomeAssistant, connection, entity_id: str, write: bool = False
+) -> bool:
+    """Family timelines are read-only; a user may read their own.
+
+    Administrators can read and edit every family timeline. A regular user
+    may read the timeline of the tracker linked to their own person entity,
+    but never another family member's timeline and never edit one.
+    """
     data = hass.data.get(DOMAIN) or {}
     if (data.get("family") or {}).get(entity_id) is not None:
-        return _is_admin(connection)
+        if _is_admin(connection):
+            return True
+        return not write and _self_family_access(hass, connection, entity_id)
     return _authorized(hass, connection)
 
 
@@ -244,7 +269,7 @@ async def websocket_local_month(hass: HomeAssistant, connection, msg: dict) -> N
 )
 @websocket_api.async_response
 async def websocket_local_update_visit(hass: HomeAssistant, connection, msg: dict) -> None:
-    if not _check_access(hass, connection, msg["entity_id"]):
+    if not _check_access(hass, connection, msg["entity_id"], write=True):
         _send_unauthorized(connection, msg, "Geen toegang tot deze tijdlijn")
         return
     archive = _archive(hass)
@@ -283,7 +308,7 @@ async def websocket_local_update_visit(hass: HomeAssistant, connection, msg: dic
 )
 @websocket_api.async_response
 async def websocket_local_delete_visit(hass: HomeAssistant, connection, msg: dict) -> None:
-    if not _check_access(hass, connection, msg["entity_id"]):
+    if not _check_access(hass, connection, msg["entity_id"], write=True):
         _send_unauthorized(connection, msg, "Geen toegang tot deze tijdlijn")
         return
     archive = _archive(hass)
@@ -308,7 +333,7 @@ async def websocket_local_delete_visit(hass: HomeAssistant, connection, msg: dic
 )
 @websocket_api.async_response
 async def websocket_local_merge_visits(hass: HomeAssistant, connection, msg: dict) -> None:
-    if not _check_access(hass, connection, msg["entity_id"]):
+    if not _check_access(hass, connection, msg["entity_id"], write=True):
         _send_unauthorized(connection, msg, "Geen toegang tot deze tijdlijn")
         return
     archive = _archive(hass)
@@ -336,7 +361,7 @@ async def websocket_local_merge_visits(hass: HomeAssistant, connection, msg: dic
 )
 @websocket_api.async_response
 async def websocket_local_update_journey(hass: HomeAssistant, connection, msg: dict) -> None:
-    if not _check_access(hass, connection, msg["entity_id"]):
+    if not _check_access(hass, connection, msg["entity_id"], write=True):
         _send_unauthorized(connection, msg, "Geen toegang tot deze tijdlijn")
         return
     archive = _archive(hass)
@@ -375,7 +400,7 @@ async def websocket_local_move_journey_part(
     hass: HomeAssistant, connection, msg: dict
 ) -> None:
     """Move the head or tail of a trip into the adjacent trip."""
-    if not _check_access(hass, connection, msg["entity_id"]):
+    if not _check_access(hass, connection, msg["entity_id"], write=True):
         _send_unauthorized(connection, msg, "Geen toegang tot deze tijdlijn")
         return
     archive = _archive(hass)
@@ -411,7 +436,7 @@ async def websocket_local_move_journey_part(
 )
 @websocket_api.async_response
 async def websocket_local_merge_journeys(hass: HomeAssistant, connection, msg: dict) -> None:
-    if not _check_access(hass, connection, msg["entity_id"]):
+    if not _check_access(hass, connection, msg["entity_id"], write=True):
         _send_unauthorized(connection, msg, "Geen toegang tot deze tijdlijn")
         return
     archive = _archive(hass)
@@ -436,7 +461,7 @@ async def websocket_local_merge_journeys(hass: HomeAssistant, connection, msg: d
 )
 @websocket_api.async_response
 async def websocket_local_reset_day(hass: HomeAssistant, connection, msg: dict) -> None:
-    if not _check_access(hass, connection, msg["entity_id"]):
+    if not _check_access(hass, connection, msg["entity_id"], write=True):
         _send_unauthorized(connection, msg, "Geen toegang tot deze tijdlijn")
         return
     archive = _archive(hass)
