@@ -1,6 +1,6 @@
 # TraceBook
 
-> **Version 0.3.7.**
+> **Version 0.3.8.**
 
 A Google Timeline-style day view for Home Assistant, built on a local SQLite
 archive. TraceBook stores every location report from your device trackers
@@ -10,8 +10,9 @@ without an external location service.
 ## Features
 
 - Day timeline with visits, trips, transport mode, distance and duration.
-- Trips are recognised as walking, cycling, driving or train from speed,
-  steadiness and how straight the route is.
+- Trips are recognised as walking, cycling, driving or train. A trip that
+  departs and arrives inside a railway station area is train; the station
+  points come from the local OpenStreetMap index.
 - Leaflet map with coloured routes, direction arrows, visit pins, legend and a
   day/night tile switch.
 - Calendar with a dot for every day that has data.

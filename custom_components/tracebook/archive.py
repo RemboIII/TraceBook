@@ -462,6 +462,45 @@ class Archive:
     # ------------------------------------------------------------------
     # Places
     # ------------------------------------------------------------------
+    async def async_rail_clues(
+        self,
+        min_latitude: float,
+        max_latitude: float,
+        min_longitude: float,
+        max_longitude: float,
+    ) -> list[tuple[float, float]]:
+        """Return platform and station points from the local OSM index."""
+        return await self._run(
+            self._rail_clues_sync,
+            min_latitude,
+            max_latitude,
+            min_longitude,
+            max_longitude,
+        )
+
+    def _rail_clues_sync(
+        self,
+        min_latitude: float,
+        max_latitude: float,
+        min_longitude: float,
+        max_longitude: float,
+    ) -> list[tuple[float, float]]:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                SELECT lat, lon FROM place_index
+                WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
+                  AND (lower(name) LIKE 'spoor %'
+                       OR lower(name) LIKE 'perron %')
+                """,
+                (min_latitude, max_latitude, min_longitude, max_longitude),
+            )
+            return [
+                (float(row["lat"]), float(row["lon"]))
+                for row in cursor.fetchall()
+                if row["lat"] is not None and row["lon"] is not None
+            ]
+
     async def async_places(
         self, query: str | None = None, limit: int = 200
     ) -> list[dict[str, Any]]:
