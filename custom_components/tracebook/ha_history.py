@@ -41,6 +41,11 @@ ZONE_MERGE_SLACK_M = 50
 PLACE_RADIUS_M = 300
 JOURNEY_MIN_METERS = 50
 JOURNEY_MIN_AVG_KMH = 1.0
+TRAIN_MIN_METERS = 8000
+TRAIN_MIN_SECONDS = 480
+TRAIN_MIN_AVG_KMH = 70
+TRAIN_MIN_P75_KMH = 115
+TRAIN_MAX_STRAIGHTNESS = 1.06
 HOME_RADIUS_M = 150
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/reverse"
 NOMINATIM_MIN_INTERVAL = 1.1
@@ -470,8 +475,35 @@ def _nearest_place(
     return best
 
 
+def _path_straightness(points: list[Point]) -> float | None:
+    """Return path length divided by the distance between its endpoints.
+
+    A train follows a nearly straight line between two stations, while a car
+    follows roads with turns, ramps and detours.
+    """
+    if len(points) < 2:
+        return None
+    direct = _distance_m(
+        (points[0].latitude, points[0].longitude),
+        (points[-1].latitude, points[-1].longitude),
+    )
+    if direct <= 1:
+        return None
+    path = sum(
+        _distance_m(
+            (first.latitude, first.longitude),
+            (second.latitude, second.longitude),
+        )
+        for first, second in zip(points, points[1:])
+    )
+    return path / direct
+
+
 def _journey_mode(
-    distance_m: float, duration_s: float, p75_kmh: float
+    distance_m: float,
+    duration_s: float,
+    p75_kmh: float,
+    straightness: float | None = None,
 ) -> str | None:
     if duration_s <= 0:
         return None
@@ -479,6 +511,15 @@ def _journey_mode(
     if distance_m < JOURNEY_MIN_METERS or average < JOURNEY_MIN_AVG_KMH:
         return None
     speed = p75_kmh if p75_kmh > 0 else average
+    if (
+        straightness is not None
+        and distance_m >= TRAIN_MIN_METERS
+        and duration_s >= TRAIN_MIN_SECONDS
+        and average >= TRAIN_MIN_AVG_KMH
+        and speed >= TRAIN_MIN_P75_KMH
+        and straightness <= TRAIN_MAX_STRAIGHTNESS
+    ):
+        return "train"
     if speed <= 7:
         return "walking"
     if speed <= 20:
@@ -1002,7 +1043,9 @@ def _build_day(
             if len(segment) < 2:
                 continue
             distance, duration, p75 = _journey_stats(segment)
-            mode = _journey_mode(distance, duration, p75)
+            mode = _journey_mode(
+                distance, duration, p75, _path_straightness(segment)
+            )
             if mode is None:
                 continue
             parts.append((segment, distance, duration, p75, mode))

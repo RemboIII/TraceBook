@@ -1,11 +1,11 @@
 # TraceBook
 
-> **Version 0.3.6.**
+> **Version 0.3.7.**
 
 A Google Timeline-style day view for Home Assistant with a local SQLite
 archive. Day timeline, map, calendar, editable visits and trips, place search,
 contacts, GPX/GeoJSON export and import of GPX, GeoJSON and Google Timeline
-exports.
+exports. Trips are labelled walking, cycling, driving or train.
 
 Everything is stored locally; only place-name lookups and address geocoding use
 the internet. The bundled Lovelace card is loaded automatically.
