@@ -2,7 +2,7 @@
  * A Google Timeline-style day view backed by the local TraceBook archive.
  */
 
-const CARD_VERSION = "0.4.1";
+const CARD_VERSION = "0.4.2";
 
 //: Text search in the visit editor only looks this far from the visit.
 const MAX_PLACE_SEARCH_METERS = 250;
@@ -2419,30 +2419,60 @@ class TraceBookCard extends HTMLElement {
     // One-finger panning is Leaflet's own (well-tested) drag handler.
     // Only pinch needs a custom handler because touchZoom is disabled: its
     // phantom second touch caused one-finger pans to zoom on Android.
+    let single = null;
+
     const start = (event) => {
       if (!event.touches || event.touches.length !== 2) {
         pinch = null;
+        if (!event.touches || event.touches.length !== 1) single = null;
         return;
       }
+      single = null;
       event.preventDefault();
       this._userMovedMap = true;
+      const mid = midpoint(event.touches[0], event.touches[1]);
       pinch = {
         distance: Math.max(1, distance(event.touches[0], event.touches[1])),
         zoom: this._map.getZoom(),
+        mid,
       };
       if (this._map.dragging.enabled()) this._map.dragging.disable();
     };
 
     const move = (event) => {
-      if (!pinch || !event.touches || event.touches.length !== 2) return;
+      if (!event.touches) return;
+      if (!pinch) {
+        // A finger left over after a pinch keeps panning, so the user does
+        // not have to lift every finger and start again.
+        if (!single) return;
+        const touch = event.touches[0];
+        if (!touch || touch.identifier !== single.id) return;
+        event.preventDefault();
+        this._map.panBy(
+          [touch.clientX - single.x, touch.clientY - single.y],
+          { animate: false }
+        );
+        single.x = touch.clientX;
+        single.y = touch.clientY;
+        return;
+      }
+      if (event.touches.length !== 2) return;
       event.preventDefault();
       const spread = distance(event.touches[0], event.touches[1]);
       if (!spread) return;
+      const mid = midpoint(event.touches[0], event.touches[1]);
+      // Pan with the moving midpoint *and* zoom around it. setZoomAround
+      // alone keeps the midpoint pinned, so moving two fingers together
+      // without changing the distance did not move the map at all.
+      const dx = mid.x - pinch.mid.x;
+      const dy = mid.y - pinch.mid.y;
+      if (dx || dy) {
+        this._map.panBy([dx, dy], { animate: false });
+        pinch.mid = mid;
+      }
       const zoom = pinch.zoom + Math.log2(spread / pinch.distance);
       this._map.setZoomAround(
-        this._map.containerPointToLatLng(
-          midpoint(event.touches[0], event.touches[1])
-        ),
+        this._map.containerPointToLatLng(mid),
         zoom,
         { animate: false }
       );
@@ -2454,11 +2484,18 @@ class TraceBookCard extends HTMLElement {
       pinch = null;
       if (!this._map) return;
       if (!this._map.dragging.enabled()) this._map.dragging.enable();
-      if (!wasPinching) return;
-      const zoom = this._map.getZoom();
-      if (Math.abs(zoom - Math.round(zoom)) > 0.01) {
-        this._map.setZoom(Math.round(zoom), { animate: true });
+      if (!wasPinching) {
+        single = null;
+        return;
       }
+      const remaining = event.touches && event.touches[0];
+      single = remaining
+        ? {
+            id: remaining.identifier,
+            x: remaining.clientX,
+            y: remaining.clientY,
+          }
+        : null;
     };
 
     el.addEventListener("touchstart", start, { passive: false });

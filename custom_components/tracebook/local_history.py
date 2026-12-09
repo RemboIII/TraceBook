@@ -283,7 +283,54 @@ def _merge_bounds(
     ]
 
 
+def _routes_for_entry(
+    payload: dict[str, Any],
+    entry: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Return every route that belongs to an entry.
+
+    Local days use the journey key as route ``track_id``; days built from HA
+    history use a separate HA track id.  Match on all identifiers so an edit
+    can never leave an old route behind.
+    """
+    if not entry:
+        return []
+    ids = {str(entry.get("key"))}
+    if entry.get("track_id") is not None:
+        ids.add(str(entry["track_id"]))
+    for track_id in entry.get("track_ids") or []:
+        ids.add(str(track_id))
+    for route_key in entry.get("route_keys") or []:
+        ids.add(str(route_key))
+    result = []
+    for route in payload.get("routes") or []:
+        if (
+            str(route.get("track_id")) in ids
+            or str(route.get("key")) in ids
+            or str(route.get("entry_key")) in ids
+        ):
+            result.append(route)
+    return result
+
+
+def _set_route_mode(
+    route: dict[str, Any],
+    mode: str,
+    color: str,
+) -> None:
+    route["mode"] = mode
+    route["color"] = color
+    for segment in route.get("segments") or []:
+        if isinstance(segment, dict):
+            segment["mode"] = mode
+            segment["color"] = color
+
+
 def _route_for(payload: dict[str, Any], key: str) -> dict[str, Any] | None:
+    entry = _find(payload, key)
+    routes = _routes_for_entry(payload, entry)
+    if routes:
+        return routes[0]
     for route in payload.get("routes") or []:
         if str(route.get("track_id")) == key:
             return route
@@ -397,6 +444,16 @@ def _merge_locked_snapshot(
                 fresh_route = _route_for(fresh, key)
                 if fresh_route is not None:
                     route = dict(fresh_route)
+                    # Rebuilding a day redetects the route with its original
+                    # mode.  Without this the entry keeps the user's mode
+                    # (e.g. driving) while the map falls back to the old
+                    # bicycle icon and blue line.
+                    if match.get("mode"):
+                        _set_route_mode(
+                            route,
+                            match["mode"],
+                            match.get("color") or MODE_COLORS["unknown"],
+                        )
                     route["track_id"] = str(match.get("key"))
                     target_key = str(match.get("key"))
                     existing = routes_by_key.get(target_key)
@@ -521,9 +578,19 @@ def _find(payload: dict[str, Any], key: str) -> dict[str, Any] | None:
 
 
 def _remove(payload: dict[str, Any], key: str) -> None:
+    entry = _find(payload, key)
+    routes = _routes_for_entry(payload, entry)
     payload["entries"] = [
         entry for entry in payload.get("entries") or [] if entry.get("key") != key
     ]
+    if routes:
+        doomed = {id(route) for route in routes}
+        payload["routes"] = [
+            route
+            for route in payload.get("routes") or []
+            if id(route) not in doomed
+        ]
+        return
     payload["routes"] = [
         route for route in payload.get("routes") or [] if str(route.get("track_id")) != key
     ]
@@ -617,10 +684,8 @@ def update_journey(
     if mode:
         entry["mode"] = mode
         entry["color"] = MODE_COLORS.get(mode, MODE_COLORS["unknown"])
-        for route in payload.get("routes") or []:
-            if str(route.get("track_id")) == key:
-                route["mode"] = mode
-                route["color"] = entry["color"]
+        for route in _routes_for_entry(payload, entry):
+            _set_route_mode(route, entry["mode"], entry["color"])
     if note is not None:
         entry["note"] = note
     entry["user_edited"] = True
@@ -647,16 +712,24 @@ def merge_journeys(payload: dict[str, Any], keys: list[str]) -> dict[str, Any] |
     first["merged"] = True
     first["user_merged"] = True
     first["merged_from"] = [str(item.get("key")) for item in selected]
-    first["track_ids"] = [item.get("key") for item in selected]
+    # Keep every route of every part and let the card link them to the merged
+    # journey through its track ids.
+    first["track_ids"] = []
+    for item in selected:
+        for identifier in [
+            item.get("key"),
+            item.get("track_id"),
+            *(item.get("track_ids") or []),
+        ]:
+            if identifier is not None and str(identifier) not in first["track_ids"]:
+                first["track_ids"].append(str(identifier))
     first["note"] = " ".join(
         str(item.get("note")) for item in selected if item.get("note")
     ).strip()
-    # Keep the routes of every part, but point them at the merged entry.
+    # Keep the routes of every part; the card links them to the merged
+    # journey through its track ids.
     for item in selected[1:]:
-        for route in payload.get("routes") or []:
-            if str(route.get("track_id")) == item.get("key"):
-                route["track_id"] = first.get("key")
-        _remove(payload, item["key"])
+        _remove_entry(payload, item["key"])
     _recompute_summary(payload)
     return first
 
@@ -699,6 +772,13 @@ def _route_times(route: dict[str, Any]) -> list[str]:
 
 def _set_route_times(route: dict[str, Any], times: list[str]) -> None:
     route["times"] = times
+
+
+def _remove_entry(payload: dict[str, Any], key: str) -> None:
+    """Remove an entry but keep its routes (used when merging journeys)."""
+    payload["entries"] = [
+        entry for entry in payload.get("entries") or [] if entry.get("key") != key
+    ]
 
 
 def _remove_visit_with_memory(payload: dict[str, Any], key: str) -> None:
