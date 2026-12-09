@@ -2,7 +2,7 @@
  * A Google Timeline-style day view backed by the local TraceBook archive.
  */
 
-const CARD_VERSION = "0.4.0";
+const CARD_VERSION = "0.4.1";
 
 //: Text search in the visit editor only looks this far from the visit.
 const MAX_PLACE_SEARCH_METERS = 250;
@@ -840,11 +840,6 @@ class TraceBookCard extends HTMLElement {
       <div class="dt-main">
         <section class="dt-mapwrap">
           <div class="dt-map" id="dt-map"></div>
-
-          <div class="dt-map-badge">
-            <ha-icon icon="mdi:map-marker-path"></ha-icon>
-            <span class="dt-map-daylabel">Vandaag</span>
-          </div>
 
           <button class="dt-mapbtn" data-action="fit" title="Alles in beeld" aria-label="Alles in beeld">
             <ha-icon icon="mdi:fit-to-page-outline"></ha-icon>
@@ -2014,9 +2009,9 @@ class TraceBookCard extends HTMLElement {
     const dotClass = entry.is_home ? "dt-dot-home" : "";
 
     return `
-      <div class="${classes}" data-key="${esc(entry.key)}" data-kind="visit" data-visit-id="${entry.visit_id}" data-action="open-entry">
+      <div class="${classes}" data-key="${esc(entry.key)}" data-kind="visit" data-visit-id="${entry.visit_id}">
         <div class="dt-rail">
-          <div class="dt-dot dt-dot-visit ${suggested ? "dt-dot-suggested" : ""} ${dotClass}">${
+          <div class="dt-dot dt-dot-visit ${suggested ? "dt-dot-suggested" : ""} ${dotClass}" data-action="open-entry">${
             entry.is_home ? HOUSE_SVG : PIN_SVG
           }${entry.note ? '<span class="dt-note-badge" title="Opmerking">i</span>' : ""}</div>
         </div>
@@ -2048,9 +2043,9 @@ class TraceBookCard extends HTMLElement {
 
     return `
       <div class="${classes}" data-key="${esc(entry.key)}" data-kind="journey"
-        data-track-id="${entry.track_id}" data-track-ids="${esc(trackIds)}" data-action="open-entry">
+        data-track-id="${entry.track_id}" data-track-ids="${esc(trackIds)}">
         <div class="dt-rail">
-          <div class="dt-dot dt-dot-mode" style="--mode-color:${info.color}">${info.emoji}${entry.note ? '<span class="dt-note-badge" title="Opmerking">i</span>' : ""}</div>
+          <div class="dt-dot dt-dot-mode" style="--mode-color:${info.color}" data-action="open-entry">${info.emoji}${entry.note ? '<span class="dt-note-badge" title="Opmerking">i</span>' : ""}</div>
         </div>
         <div class="dt-card dt-card-journey">
           <div class="dt-entry-head">
@@ -4980,11 +4975,13 @@ class TraceBookCard extends HTMLElement {
         line-height: 1;
       }
       .dt-note-badge {
-        position: absolute; right: -3px; bottom: -3px;
+        position: absolute; top: -3px; right: -3px;
         width: 15px; height: 15px; border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        box-sizing: border-box;
         background: #0ea5e9; color: #fff;
-        font-size: 10px; font-weight: 700; line-height: 15px; text-align: center;
-        border: 2px solid var(--dt-card);
+        font-size: 10px; font-weight: 700; line-height: 1;
+        border: 1px solid var(--dt-card);
         box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
       }
       .dt-dot-visit {
