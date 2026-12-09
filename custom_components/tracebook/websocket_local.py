@@ -93,6 +93,96 @@ def async_register_local_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, websocket_places_lookup)
     websocket_api.async_register_command(hass, websocket_contacts_near)
     websocket_api.async_register_command(hass, websocket_local_export)
+    websocket_api.async_register_command(hass, websocket_connections)
+    websocket_api.async_register_command(hass, websocket_save_connections)
+
+
+def _clean_connection_rules(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    result: list[dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()[:80]
+        entity_id = str(item.get("entity_id") or "").strip()
+        target_type = (
+            "place" if item.get("target_type") == "place" else "mode"
+        )
+        target = str(item.get("target") or "").strip()[:120]
+        if not name or not entity_id or not target:
+            continue
+        if target_type == "mode" and target not in JOURNEY_MODES:
+            continue
+        result.append(
+            {
+                "id": str(item.get("id") or f"conn-{len(result) + 1}")[:80],
+                "name": name,
+                "entity_id": entity_id,
+                "attribute": str(item.get("attribute") or "").strip()[:80],
+                "match": str(item.get("match") or "").strip()[:120],
+                "target_type": target_type,
+                "target": target,
+            }
+        )
+    return result
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "tracebook/connections"}
+)
+@websocket_api.async_response
+async def websocket_connections(
+    hass: HomeAssistant, connection, msg: dict
+) -> None:
+    if not _authorized(hass, connection):
+        _send_unauthorized(
+            connection, msg, "Geen toegang tot de verbindingen"
+        )
+        return
+    archive = _archive(hass)
+    if archive is None:
+        connection.send_error(
+            msg["id"], "archive_disabled", "Archief staat uit"
+        )
+        return
+    raw = await archive.async_meta("connection_rules")
+    try:
+        rules = json.loads(raw) if raw else []
+    except (TypeError, ValueError):
+        rules = []
+    connection.send_result(
+        msg["id"],
+        {"connections": rules if isinstance(rules, list) else []},
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "tracebook/save_connections",
+        vol.Required("connections"): list,
+    }
+)
+@websocket_api.async_response
+async def websocket_save_connections(
+    hass: HomeAssistant, connection, msg: dict
+) -> None:
+    if not _authorized(hass, connection):
+        _send_unauthorized(
+            connection, msg, "Geen toegang tot de verbindingen"
+        )
+        return
+    archive = _archive(hass)
+    if archive is None:
+        connection.send_error(
+            msg["id"], "archive_disabled", "Archief staat uit"
+        )
+        return
+    rules = _clean_connection_rules(msg["connections"])
+    await archive.async_set_meta(
+        "connection_rules", json.dumps(rules, ensure_ascii=False)
+    )
+    connection.send_result(msg["id"], {"connections": rules})
 
 
 async def _mutable_day(

@@ -2,7 +2,7 @@
  * A Google Timeline-style day view backed by the local TraceBook archive.
  */
 
-const CARD_VERSION = "0.3.9";
+const CARD_VERSION = "0.4.0";
 
 //: Text search in the visit editor only looks this far from the visit.
 const MAX_PLACE_SEARCH_METERS = 250;
@@ -825,6 +825,13 @@ class TraceBookCard extends HTMLElement {
         <button class="dt-iconbtn dt-placesbtn" data-action="places" title="Plaatsen zoeken" aria-label="Plaatsen zoeken">
           <ha-icon icon="mdi:map-search-outline"></ha-icon>
         </button>
+        ${
+          this._isFamilySource()
+            ? ""
+            : `<button class="dt-iconbtn dt-settingsbtn" data-action="settings" title="Instellingen" aria-label="Instellingen">
+          <ha-icon icon="mdi:cog-outline"></ha-icon>
+        </button>`
+        }
         <button class="dt-iconbtn dt-refresh" data-action="refresh" title="Vernieuwen" aria-label="Vernieuwen">
           <ha-icon icon="mdi:refresh"></ha-icon>
         </button>
@@ -1118,8 +1125,8 @@ class TraceBookCard extends HTMLElement {
   }
 
   async _importContactsFile(file) {
-    const status = this._placesPop?.querySelector(".dt-contactstatus");
-    const input = this._placesPop?.querySelector(".dt-contactfile");
+    const status = this._modal?.querySelector(".dt-contactstatus");
+    const input = this._modal?.querySelector(".dt-contactfile");
     if (status) status.textContent = "Importeren…";
     try {
       const text = await new Promise((resolve, reject) => {
@@ -1160,8 +1167,8 @@ class TraceBookCard extends HTMLElement {
   }
 
   async _importHistoryFile(file) {
-    const status = this._placesPop?.querySelector(".dt-importstatus");
-    const input = this._placesPop?.querySelector(".dt-historyfile");
+    const status = this._modal?.querySelector(".dt-importstatus");
+    const input = this._modal?.querySelector(".dt-historyfile");
     const entity = this._localEntity();
     if (!entity) {
       this._toast("Geen tracker gekoppeld voor deze kaart", "error");
@@ -1688,34 +1695,6 @@ class TraceBookCard extends HTMLElement {
         results[0]?.radius || 75
       )} m van de plek, over de hele opgeslagen historie.</div>
       <div class="dt-placeslist">${body}</div>
-      <div class="dt-placesexport">
-        <span class="dt-exportlabel"><ha-icon icon="mdi:download-outline"></ha-icon>Exporteren</span>
-        <select class="dt-input dt-exportrange">
-          <option value="month">Deze maand</option>
-          <option value="year" selected>Dit jaar</option>
-          <option value="last">Vorig jaar</option>
-        </select>
-        <button class="dt-btn" data-action="export" data-format="gpx">GPX</button>
-        <button class="dt-btn" data-action="export" data-format="geojson">GeoJSON</button>
-      </div>
-      <div class="dt-placescontacts">
-        <span class="dt-exportlabel"><ha-icon icon="mdi:account-box-outline"></ha-icon>Adresboek</span>
-        <input class="dt-contactfile" type="file"
-          accept=".vcf,text/vcard,text/x-vcard" hidden>
-        <button class="dt-btn" data-action="contacts-import">Importeer .vcf</button>
-        <span class="dt-contactstatus"></span>
-      </div>
-      ${
-        !this._isFamilySource() && this._isLocalSource() && this._localEntity()
-          ? `<div class="dt-placesimport">
-        <span class="dt-exportlabel"><ha-icon icon="mdi:database-import-outline"></ha-icon>Historie</span>
-        <input class="dt-historyfile" type="file"
-          accept=".gpx,.geojson,.json,.zip,application/gpx+xml,application/geo+json,application/json,application/zip" hidden>
-        <button class="dt-btn" data-action="history-import">Importeer bestand</button>
-        <span class="dt-importstatus"></span>
-      </div>`
-          : ""
-      }
     `;
 
     if (hadFocus) {
@@ -1815,7 +1794,7 @@ class TraceBookCard extends HTMLElement {
       this._toast("Geen tracker gekoppeld", "error");
       return;
     }
-    const select = this._placesPop.querySelector(".dt-exportrange");
+    const select = this._modal.querySelector(".dt-exportrange");
     const range = select?.value || "year";
     const now = new Date();
     let start;
@@ -2023,28 +2002,6 @@ class TraceBookCard extends HTMLElement {
       .filter(Boolean)
       .join(" ");
 
-    const confidence = confidenceLabel(entry.confidence) || "";
-    const badges = [];
-    if (suggested) {
-      badges.push('<span class="dt-badge dt-badge-suggested">Suggestie</span>');
-      if (confidence) {
-        badges.push(`<span class="dt-badge">${esc(confidence)}</span>`);
-      }
-    } else if (confirmed) {
-      badges.push(
-        '<span class="dt-badge dt-badge-confirmed"><ha-icon icon="mdi:check-circle"></ha-icon>Bevestigd</span>'
-      );
-    }
-    if (entry.merged) {
-      badges.push(
-        '<span class="dt-badge dt-badge-merged"><ha-icon icon="mdi:link-variant"></ha-icon>Samengevoegd</span>'
-      );
-    }
-
-    const continued = entry.continued
-      ? '<span class="dt-badge dt-badge-continued">vanaf vorige dag</span>'
-      : "";
-
     const timeRange = `${fmtTime(entry.start)} – ${fmtTime(entry.end)}`;
     const meta = [
       timeRange,
@@ -2054,40 +2011,20 @@ class TraceBookCard extends HTMLElement {
       .filter(Boolean)
       .join(" · ");
 
-    const actions = [];
-    if (entry.editable !== false) {
-      if (suggested) {
-        actions.push(`
-          <button class="dt-btn dt-primary" data-action="confirm-visit">
-            <ha-icon icon="mdi:check"></ha-icon>Ja
-          </button>`);
-      }
-      actions.push(`
-        <button class="dt-btn ${suggested ? "" : "dt-btn-quiet"}" data-action="edit-visit">
-          <ha-icon icon="mdi:pencil-outline"></ha-icon>Bewerken
-        </button>`);
-    }
-
     const dotClass = entry.is_home ? "dt-dot-home" : "";
 
     return `
-      <div class="${classes}" data-key="${esc(entry.key)}" data-kind="visit" data-visit-id="${entry.visit_id}">
+      <div class="${classes}" data-key="${esc(entry.key)}" data-kind="visit" data-visit-id="${entry.visit_id}" data-action="open-entry">
         <div class="dt-rail">
           <div class="dt-dot dt-dot-visit ${suggested ? "dt-dot-suggested" : ""} ${dotClass}">${
             entry.is_home ? HOUSE_SVG : PIN_SVG
-          }</div>
+          }${entry.note ? '<span class="dt-note-badge" title="Opmerking">i</span>' : ""}</div>
         </div>
         <div class="dt-card">
           <div class="dt-entry-head">
             <div class="dt-entry-title">${esc(entry.name)}</div>
           </div>
           <div class="dt-entry-meta">${esc(meta)}</div>
-          ${
-            badges.length || continued
-              ? `<div class="dt-badges">${badges.join("")}${continued}</div>`
-              : ""
-          }
-          <div class="dt-actions">${actions.join("")}</div>
         </div>
       </div>`;
   }
@@ -2107,87 +2044,22 @@ class TraceBookCard extends HTMLElement {
       fmtSeconds(entry.duration_seconds),
     ].join(" · ");
 
-    const badges = [];
-    if (entry.continued) {
-      badges.push(
-        '<span class="dt-badge dt-badge-continued">vanaf vorige dag</span>'
-      );
-    }
-    if (entry.merged) {
-      badges.push(
-        '<span class="dt-badge dt-badge-merged"><ha-icon icon="mdi:link-variant"></ha-icon>Samengevoegd</span>'
-      );
-    }
-
-    const actions = [];
-    if (entry.editable !== false) {
-      actions.push(`
-        <button class="dt-btn dt-btn-quiet" data-action="edit-journey">
-          <ha-icon icon="mdi:pencil-outline"></ha-icon>Aanpassen
-        </button>`);
-      const previous = index > 0 ? all[index - 1] : null;
-      if (
-        previous &&
-        previous.type === "journey" &&
-        previous.track_id !== entry.track_id
-      ) {
-        actions.push(`
-          <button class="dt-btn dt-btn-quiet" data-action="merge-journey">
-            <ha-icon icon="mdi:link-variant"></ha-icon>Samenvoegen
-          </button>`);
-      }
-      if (entry.merged) {
-        actions.push(`
-          <button class="dt-btn dt-btn-quiet" data-action="unmerge-journey">
-            <ha-icon icon="mdi:link-variant-off"></ha-icon>Splitsen
-          </button>`);
-      }
-    }
-
-    const note = entry.note
-      ? `<div class="dt-entry-note"><ha-icon icon="mdi:note-text-outline"></ha-icon><span>${esc(
-          entry.note
-        )}</span></div>`
-      : "";
-
     const trackIds = (entry.track_ids || [entry.track_id]).join(",");
-    const modeBreakdown =
-      entry.modes && entry.modes.length > 1
-        ? `<div class="dt-entry-modes">${entry.modes
-            .filter((mode) => mode.distance > 0)
-            .map((mode) => {
-              const chipInfo = modeInfo(mode.mode);
-              return `<span class="dt-modechip"><i style="background:${
-                chipInfo.color
-              }"></i>${esc(modeLabel(mode.mode))} ${esc(
-                fmtDistance(mode.distance, entry.distance_unit)
-              )}</span>`;
-            })
-            .join("")}</div>`
-        : "";
 
     return `
       <div class="${classes}" data-key="${esc(entry.key)}" data-kind="journey"
-        data-track-id="${entry.track_id}" data-track-ids="${esc(trackIds)}">
+        data-track-id="${entry.track_id}" data-track-ids="${esc(trackIds)}" data-action="open-entry">
         <div class="dt-rail">
-          <div class="dt-dot dt-dot-mode" style="--mode-color:${info.color}">${info.emoji}</div>
+          <div class="dt-dot dt-dot-mode" style="--mode-color:${info.color}">${info.emoji}${entry.note ? '<span class="dt-note-badge" title="Opmerking">i</span>' : ""}</div>
         </div>
         <div class="dt-card dt-card-journey">
           <div class="dt-entry-head">
             <div class="dt-entry-title">${esc(modeLabel(entry.mode))}</div>
-            ${badges.join("")}
           </div>
           <div class="dt-entry-meta">${esc(stats)}</div>
-          ${modeBreakdown}
           <div class="dt-entry-times">${esc(fmtTime(entry.start))} – ${esc(
       fmtTime(entry.end)
     )}</div>
-          ${note}
-          ${
-            actions.length
-              ? `<div class="dt-actions dt-journey-actions">${actions.join("")}</div>`
-              : ""
-          }
         </div>
       </div>`;
   }
@@ -3951,6 +3823,10 @@ class TraceBookCard extends HTMLElement {
     const edit = this._journeyEdit;
     if (!edit) return;
     const entry = edit.entry;
+    const dayEntries = this._data?.entries || [];
+    const entryIndex = dayEntries.findIndex((item) => item.key === entry.key);
+    const previousEntry = entryIndex > 0 ? dayEntries[entryIndex - 1] : null;
+    const canMergePrevious = previousEntry?.type === "journey";
     const info = modeInfo(entry.mode);
     const meta = [
       `${fmtTime(entry.start)} – ${fmtTime(entry.end)}`,
@@ -4067,6 +3943,11 @@ class TraceBookCard extends HTMLElement {
         </div>
 
         <div class="dt-dlg-actions">
+          ${
+            canMergePrevious
+              ? `<button class="dt-btn" data-action="merge-journey">Samenvoegen</button>`
+              : ""
+          }
           ${
             entry.merged
               ? `<button class="dt-btn dt-danger-ghost" data-action="unmerge-journey">Splitsen</button>`
@@ -4198,6 +4079,7 @@ class TraceBookCard extends HTMLElement {
         keys: [String(previous.key), String(entry.key)],
       });
       this._toast("Reizen samengevoegd");
+      this._closeModal();
       await this._loadDay();
     } catch (err) {
       console.error("TraceBook: samenvoegen mislukt", err);
@@ -4231,9 +4113,292 @@ class TraceBookCard extends HTMLElement {
     }
   }
 
+  /* ---------------------------------------------------------------- */
+  /* Settings and known connections                                    */
+  /* ---------------------------------------------------------------- */
+
+  async _openSettings() {
+    this._settings = { connections: [], editing: null, loading: true };
+    this._modal.hidden = false;
+    this._renderSettings();
+    try {
+      const result = await this._hass.callWS({ type: "tracebook/connections" });
+      if (!this._settings) return;
+      this._settings.connections = Array.isArray(result?.connections)
+        ? result.connections
+        : [];
+    } catch (err) {
+      console.error("TraceBook: verbindingen laden mislukt", err);
+      this._toast(err?.message || "Verbindingen laden mislukt", "error");
+    } finally {
+      if (this._settings) {
+        this._settings.loading = false;
+        this._renderSettings();
+      }
+    }
+  }
+
+  _renderSettings() {
+    const settings = this._settings;
+    if (!settings || !this._modal) return;
+    const local =
+      this._isLocalSource() &&
+      !this._isFamilySource() &&
+      Boolean(this._localEntity());
+    const rules = (settings.connections || [])
+      .map((rule, index) => {
+        const target =
+          rule.target_type === "place"
+            ? `Plaats: ${rule.target}`
+            : `Beweegwijze: ${modeLabel(rule.target)}`;
+        return `<div class="dt-conn-row">
+          <div class="dt-conn-main">
+            <div class="dt-conn-name">${esc(rule.name)}</div>
+            <div class="dt-conn-sub">${esc(rule.entity_id)}${
+              rule.attribute ? ` · ${esc(rule.attribute)}` : ""
+            }${
+              rule.match ? ` · ${esc(rule.match)}` : ""
+            } → ${esc(target)}</div>
+          </div>
+          <button class="dt-iconbtn" data-action="conn-edit" data-index="${index}" title="Bewerken" aria-label="Bewerken">
+            <ha-icon icon="mdi:pencil-outline"></ha-icon>
+          </button>
+          <button class="dt-iconbtn" data-action="conn-delete" data-index="${index}" title="Verwijderen" aria-label="Verwijderen">
+            <ha-icon icon="mdi:delete-outline"></ha-icon>
+          </button>
+        </div>`;
+      })
+      .join("");
+    const editing = settings.editing;
+    const modeOptions = Object.keys(MODES)
+      .map(
+        (mode) =>
+          `<option value="${mode}" ${
+            editing?.target === mode ? "selected" : ""
+          }>${esc(modeLabel(mode))}</option>`
+      )
+      .join("");
+    const form = editing
+      ? `<div class="dt-conn-form">
+          <label class="dt-label" for="dt-conn-name">Naam</label>
+          <input id="dt-conn-name" class="dt-input" maxlength="80"
+            value="${esc(editing.name || "")}" placeholder="Bijv. Auto">
+          <label class="dt-label" for="dt-conn-entity">Entiteit</label>
+          <ha-entity-picker id="dt-conn-entity" allow-custom-entity></ha-entity-picker>
+          <div class="dt-conn-grid">
+            <div>
+              <label class="dt-label" for="dt-conn-attribute">Attribuut (optioneel)</label>
+              <input id="dt-conn-attribute" class="dt-input" maxlength="80"
+                value="${esc(editing.attribute || "")}" placeholder="Bijv. connected_paired_devices">
+            </div>
+            <div>
+              <label class="dt-label" for="dt-conn-match">Waarde (optioneel)</label>
+              <input id="dt-conn-match" class="dt-input" maxlength="120"
+                value="${esc(editing.match || "")}" placeholder="Bijv. de naam of het MAC-adres van je auto">
+            </div>
+          </div>
+          <label class="dt-label" for="dt-conn-target-type">Koppelen aan</label>
+          <select id="dt-conn-target-type" class="dt-input dt-select">
+            <option value="mode" ${
+              editing.target_type === "place" ? "" : "selected"
+            }>Beweegwijze</option>
+            <option value="place" ${
+              editing.target_type === "place" ? "selected" : ""
+            }>Plaats</option>
+          </select>
+          <div id="dt-conn-mode-wrap">
+            <label class="dt-label" for="dt-conn-mode">Beweegwijze</label>
+            <select id="dt-conn-mode" class="dt-input dt-select">${modeOptions}</select>
+          </div>
+          <div id="dt-conn-place-wrap">
+            <label class="dt-label" for="dt-conn-place">Plaats</label>
+            <input id="dt-conn-place" class="dt-input" maxlength="120"
+              value="${esc(
+                editing.target_type === "place" ? editing.target : ""
+              )}" placeholder="Bijv. Sportschool">
+          </div>
+          <div class="dt-conn-formactions">
+            <button class="dt-btn" data-action="conn-cancel">Annuleren</button>
+            <button class="dt-btn dt-primary" data-action="conn-save">
+              <ha-icon icon="mdi:check"></ha-icon>Opslaan
+            </button>
+          </div>
+        </div>`
+      : "";
+    this._modal.innerHTML = `
+      <div class="dt-modal-backdrop" data-action="close-modal"></div>
+      <div class="dt-dialog dt-settings" role="dialog" aria-modal="true" aria-labelledby="dt-settings-title">
+        <div class="dt-dlg-head">
+          <div>
+            <h2 id="dt-settings-title">Instellingen</h2>
+            <div class="dt-dlg-sub">TraceBook</div>
+          </div>
+          <button class="dt-iconbtn" data-action="close-modal" aria-label="Sluiten">
+            <ha-icon icon="mdi:close"></ha-icon>
+          </button>
+        </div>
+        <div class="dt-dlg-body">
+          ${
+            local
+              ? `<section class="dt-settings-section">
+            <h3>Exporteren</h3>
+            <div class="dt-settings-row">
+              <select class="dt-input dt-exportrange">
+                <option value="month">Deze maand</option>
+                <option value="year" selected>Dit jaar</option>
+                <option value="last">Vorig jaar</option>
+              </select>
+              <button class="dt-btn" data-action="export" data-format="gpx">GPX</button>
+              <button class="dt-btn" data-action="export" data-format="geojson">GeoJSON</button>
+            </div>
+          </section>
+          <section class="dt-settings-section">
+            <h3>Historie</h3>
+            <input class="dt-historyfile" type="file"
+              accept=".gpx,.geojson,.json,.zip,application/gpx+xml,application/geo+json,application/json,application/zip" hidden>
+            <button class="dt-btn" data-action="history-import">
+              <ha-icon icon="mdi:database-import-outline"></ha-icon>Importeer bestand
+            </button>
+            <span class="dt-importstatus"></span>
+          </section>
+          <section class="dt-settings-section">
+            <h3>Adresboek</h3>
+            <input class="dt-contactfile" type="file"
+              accept=".vcf,text/vcard,text/x-vcard" hidden>
+            <button class="dt-btn" data-action="contacts-import">
+              <ha-icon icon="mdi:account-box-outline"></ha-icon>Importeer .vcf
+            </button>
+            <span class="dt-contactstatus"></span>
+          </section>`
+              : ""
+          }
+          <section class="dt-settings-section">
+            <div class="dt-settings-headrow">
+              <h3>Bekende verbindingen</h3>
+              <button class="dt-btn" data-action="conn-add">
+                <ha-icon icon="mdi:plus"></ha-icon>Toevoegen
+              </button>
+            </div>
+            <div class="dt-hint">
+              Koppel een Home Assistant-entiteit aan een beweegwijze of plaats.
+              Bijvoorbeeld de Bluetooth-sensor van je telefoon met de auto, zodat
+              een rit als auto wordt herkend.
+            </div>
+            ${
+              settings.loading
+                ? '<div class="dt-conn-loading">Laden…</div>'
+                : rules || '<div class="dt-conn-empty">Nog geen verbindingen.</div>'
+            }
+            ${form}
+          </section>
+        </div>
+      </div>`;
+    if (editing) {
+      const picker = this._modal.querySelector("#dt-conn-entity");
+      if (picker) {
+        picker.hass = this._hass;
+        picker.value = editing.entity_id || "";
+      }
+      const type = this._modal.querySelector("#dt-conn-target-type");
+      const modeWrap = this._modal.querySelector("#dt-conn-mode-wrap");
+      const placeWrap = this._modal.querySelector("#dt-conn-place-wrap");
+      const sync = () => {
+        const isPlace = type.value === "place";
+        modeWrap.hidden = isPlace;
+        placeWrap.hidden = !isPlace;
+      };
+      if (type) {
+        type.addEventListener("change", sync);
+        sync();
+      }
+    }
+  }
+
+  _openConnectionForm(index) {
+    if (!this._settings) return;
+    const existing = index == null ? null : this._settings.connections[index];
+    this._settings.editing = existing
+      ? { ...existing }
+      : {
+          id: `conn-${Date.now()}`,
+          name: "",
+          entity_id: "",
+          attribute: "",
+          match: "",
+          target_type: "mode",
+          target: "driving",
+        };
+    this._renderSettings();
+  }
+
+  async _saveConnections(connections) {
+    await this._hass.callWS({
+      type: "tracebook/save_connections",
+      connections,
+    });
+    if (!this._settings) return;
+    this._settings.connections = connections;
+    this._settings.editing = null;
+    this._renderSettings();
+    this._toast("Verbindingen opgeslagen");
+    await this._loadDay();
+  }
+
+  async _saveConnectionDraft() {
+    if (!this._settings?.editing) return;
+    const query = (selector) => this._modal.querySelector(selector);
+    const name = query("#dt-conn-name")?.value.trim() || "";
+    const entity = query("#dt-conn-entity")?.value?.trim() || "";
+    const attribute = query("#dt-conn-attribute")?.value.trim() || "";
+    const match = query("#dt-conn-match")?.value.trim() || "";
+    const targetType =
+      query("#dt-conn-target-type")?.value === "place" ? "place" : "mode";
+    const target =
+      targetType === "place"
+        ? query("#dt-conn-place")?.value.trim() || ""
+        : query("#dt-conn-mode")?.value || "driving";
+    if (!name || !entity || !target) {
+      this._toast("Vul een naam, entiteit en doel in", "error");
+      return;
+    }
+    const rule = {
+      ...this._settings.editing,
+      name,
+      entity_id: entity,
+      attribute,
+      match,
+      target_type: targetType,
+      target,
+    };
+    const list = [...(this._settings.connections || [])];
+    const index = list.findIndex((item) => item.id === rule.id);
+    if (index >= 0) list[index] = rule;
+    else list.push(rule);
+    try {
+      await this._saveConnections(list);
+    } catch (err) {
+      console.error("TraceBook: verbinding opslaan mislukt", err);
+      this._toast(err?.message || "Opslaan mislukt", "error");
+    }
+  }
+
+  async _deleteConnection(index) {
+    if (!this._settings) return;
+    if (!window.confirm("Deze verbinding verwijderen?")) return;
+    const list = [...this._settings.connections];
+    list.splice(index, 1);
+    try {
+      await this._saveConnections(list);
+    } catch (err) {
+      console.error("TraceBook: verbinding verwijderen mislukt", err);
+      this._toast(err?.message || "Verwijderen mislukt", "error");
+    }
+  }
+
   _closeModal() {
     this._edit = null;
     this._journeyEdit = null;
+    this._settings = null;
     if (this._modal) {
       this._modal.hidden = true;
       this._modal.innerHTML = "";
@@ -4282,11 +4447,41 @@ class TraceBookCard extends HTMLElement {
       const entry = actionEl.closest(".dt-entry");
 
       switch (action) {
+        case "open-entry": {
+          if (!entry) return;
+          if (entry.dataset.kind === "visit") {
+            this._openEdit(entry.dataset.visitId);
+          } else if (entry.dataset.kind === "journey") {
+            this._openJourneyEdit(entry.dataset.trackId, entry.dataset.key);
+          }
+          return;
+        }
         case "calendar":
           this._toggleCalendar();
           return;
         case "places":
           this._togglePlacesSearch();
+          return;
+        case "settings":
+          this._openSettings();
+          return;
+        case "conn-add":
+          this._openConnectionForm(null);
+          return;
+        case "conn-edit":
+          this._openConnectionForm(Number(actionEl.dataset.index));
+          return;
+        case "conn-delete":
+          this._deleteConnection(Number(actionEl.dataset.index));
+          return;
+        case "conn-cancel":
+          if (this._settings) {
+            this._settings.editing = null;
+            this._renderSettings();
+          }
+          return;
+        case "conn-save":
+          this._saveConnectionDraft();
           return;
         case "places-close":
           this._closePlacesSearch();
@@ -4304,10 +4499,10 @@ class TraceBookCard extends HTMLElement {
           this._exportArchive(actionEl.dataset.format || "gpx");
           return;
         case "contacts-import":
-          this._placesPop?.querySelector(".dt-contactfile")?.click();
+          this._modal?.querySelector(".dt-contactfile")?.click();
           return;
         case "history-import":
-          this._placesPop?.querySelector(".dt-historyfile")?.click();
+          this._modal?.querySelector(".dt-historyfile")?.click();
           return;
         case "today":
           this._setDate(todayISO());
@@ -4342,18 +4537,20 @@ class TraceBookCard extends HTMLElement {
           if (entry)
             this._openJourneyEdit(entry.dataset.trackId, entry.dataset.key);
           return;
-        case "merge-journey":
-          if (entry)
-            this._mergeJourney(
-              this._findJourney(entry.dataset.trackId, entry.dataset.key)
-            );
+        case "merge-journey": {
+          const target = entry
+            ? this._findJourney(entry.dataset.trackId, entry.dataset.key)
+            : this._journeyEdit?.entry;
+          if (target) this._mergeJourney(target);
           return;
-        case "unmerge-journey":
-          if (entry)
-            this._unmergeJourney(
-              this._findJourney(entry.dataset.trackId, entry.dataset.key)
-            );
+        }
+        case "unmerge-journey": {
+          const target = entry
+            ? this._findJourney(entry.dataset.trackId, entry.dataset.key)
+            : this._journeyEdit?.entry;
+          if (target) this._unmergeJourney(target);
           return;
+        }
         case "save-journey":
           this._saveJourney();
           return;
@@ -4781,6 +4978,14 @@ class TraceBookCard extends HTMLElement {
         border: 1px solid var(--dt-divider);
         font-size: 15px;
         line-height: 1;
+      }
+      .dt-note-badge {
+        position: absolute; right: -3px; bottom: -3px;
+        width: 15px; height: 15px; border-radius: 50%;
+        background: #0ea5e9; color: #fff;
+        font-size: 10px; font-weight: 700; line-height: 15px; text-align: center;
+        border: 2px solid var(--dt-card);
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
       }
       .dt-dot-visit {
         background: var(--dt-confirmed);
@@ -5242,6 +5447,50 @@ class TraceBookCard extends HTMLElement {
         box-shadow: 0 24px 70px rgba(15, 23, 42, 0.35);
         overflow: hidden;
         animation: dt-pop-in 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+      }
+      .dt-settings { width: min(640px, 100%); }
+      .dt-settings .dt-dlg-body { padding-top: 0; }
+      .dt-settings-section {
+        padding: 14px 18px;
+        border-top: 1px solid var(--dt-divider);
+      }
+      .dt-settings-section h3 { margin: 0 0 8px; font-size: 14px; }
+      .dt-settings-headrow {
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 8px;
+      }
+      .dt-settings-row {
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      }
+      .dt-settings-row .dt-input { width: auto; flex: 1; min-width: 140px; }
+      .dt-settings ha-entity-picker { display: block; width: 100%; }
+      .dt-conn-row {
+        display: flex; align-items: center; gap: 6px;
+        padding: 8px 0;
+        border-bottom: 1px solid var(--dt-divider);
+      }
+      .dt-conn-main { flex: 1; min-width: 0; }
+      .dt-conn-name { font-weight: 600; font-size: 13px; }
+      .dt-conn-sub {
+        font-size: 11px; color: var(--dt-sub);
+        overflow-wrap: anywhere;
+      }
+      .dt-conn-form {
+        margin-top: 12px; padding-top: 12px;
+        border-top: 1px dashed var(--dt-divider);
+      }
+      .dt-conn-grid {
+        display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+      }
+      .dt-conn-formactions {
+        display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px;
+      }
+      .dt-conn-empty, .dt-conn-loading {
+        color: var(--dt-sub); font-size: 12px; padding: 8px 0;
+      }
+      @media (max-width: 600px) {
+        .dt-conn-grid { grid-template-columns: 1fr; }
+        .dt-settings { width: 100%; }
       }
       @keyframes dt-pop-in {
         from { opacity: 0; transform: translateY(14px) scale(0.98); }
