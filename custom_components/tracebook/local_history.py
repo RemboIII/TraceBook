@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from homeassistant.core import HomeAssistant
 
 from .archive import Archive, stable_key
+from .connections import apply_connection_rules
 from .geo import _distance_m
 from .const import MODE_COLORS
 from .ha_history import (
@@ -228,6 +229,7 @@ async def build_local_day(
     _rekey_day(hass, entity_id, payload)
     if bool((hass.data.get("tracebook") or {}).get("geocode", True)):
         await _async_apply_geocoding(hass, payload)
+    await apply_connection_rules(hass, archive, entity_id, day_str, payload)
     await _index_visits(archive, payload)
     return payload
 
