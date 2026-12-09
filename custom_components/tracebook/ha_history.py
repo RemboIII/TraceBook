@@ -35,6 +35,8 @@ STAY_MERGE_RADIUS_M = 200
 STAY_MERGE_GAP_MINUTES = 30
 STAY_EDGE_SPEED_MPS = 1.0
 STAY_MAX_AVG_MPS = 0.5
+STAY_MAX_PATH_M = 260
+STAY_MAX_NET_M = 50
 STAY_MERGE_MAX_SHIFT_M = 100
 ZONE_MERGE_GAP_MINUTES = 10
 ZONE_MERGE_SLACK_M = 50
@@ -376,9 +378,18 @@ def _gps_stays(
                 )
                 if seconds > 0 and walked / seconds > STAY_MAX_AVG_MPS:
                     # A slow stroll inside the search radius is movement,
-                    # not a visit.  Let those points become a route.
-                    index = last + 1
-                    continue
+                    # not a visit.  A compact cluster (a shop where the
+                    # phone moves between aisles) is still a visit.
+                    moved_away = _distance_m(
+                        (segment[0].latitude, segment[0].longitude),
+                        (segment[-1].latitude, segment[-1].longitude),
+                    )
+                    if (
+                        walked > STAY_MAX_PATH_M
+                        or moved_away > STAY_MAX_NET_M
+                    ):
+                        index = last + 1
+                        continue
                 states = [point.state for point in segment if point.state]
                 stays.append(
                     {
@@ -599,9 +610,39 @@ def _split_group_by_mode(points: list[Point]) -> list[list[Point]]:
     return groups or [points]
 
 
+def _journey_continues(
+    route: dict[str, Any],
+    journeys: list[dict[str, Any]] | None,
+    moment: datetime,
+    attribute: str,
+) -> bool:
+    """Return True when another journey starts or ends at that moment.
+
+    A drive that ends at a car park is followed by a walk to the actual
+    visit.  Extending the drive to the visit pin would draw the car through
+    the walking route.
+    """
+    if not journeys:
+        return False
+    own = route.get("track_id")
+    for journey in journeys:
+        if journey.get("track_id") == own:
+            continue
+        try:
+            other = datetime.fromisoformat(
+                str(journey.get(attribute) or "")
+            )
+        except (TypeError, ValueError):
+            continue
+        if abs((other - moment).total_seconds()) <= 120:
+            return True
+    return False
+
+
 def _snap_routes_to_visits(
     routes: list[dict[str, Any]],
     visits: list[dict[str, Any]],
+    journeys: list[dict[str, Any]] | None = None,
     max_distance_m: float = 400.0,
     max_gap_minutes: float = 15.0,
 ) -> None:
@@ -654,7 +695,9 @@ def _snap_routes_to_visits(
                     best_delta = delta
             return best
 
-        if end is not None:
+        if end is not None and not _journey_continues(
+            route, journeys, end, "start"
+        ):
             match = best_match(end, "start")
             if match is not None:
                 visit, center = match
@@ -663,7 +706,9 @@ def _snap_routes_to_visits(
                     times.append(
                         str(visit.get("start") or route.get("end") or "")
                     )
-        if start is not None:
+        if start is not None and not _journey_continues(
+            route, journeys, start, "end"
+        ):
             match = best_match(start, "end")
             if match is not None:
                 visit, center = match
@@ -1198,7 +1243,7 @@ def _build_day(
                 }
             )
 
-    _snap_routes_to_visits(routes, visits)
+    _snap_routes_to_visits(routes, visits, journeys)
 
     visits = _merge_visits_without_journey(visits, journeys)
 
