@@ -2,7 +2,7 @@
  * A Google Timeline-style day view backed by the local TraceBook archive.
  */
 
-const CARD_VERSION = "0.4.2";
+const CARD_VERSION = "0.4.3";
 
 //: Text search in the visit editor only looks this far from the visit.
 const MAX_PLACE_SEARCH_METERS = 250;
@@ -2770,6 +2770,7 @@ class TraceBookCard extends HTMLElement {
     if (!L || !coords || coords.length < 2) return;
     // Keep the map readable: one to three arrows per route part, away from
     // the mode marker in the middle.
+    const middleIndex = Math.floor(coords.length / 2);
     const count = Math.min(3, Math.max(1, Math.floor(coords.length / 14)));
     const fractions =
       count === 1
@@ -2783,6 +2784,10 @@ class TraceBookCard extends HTMLElement {
         coords.length - 2,
         Math.max(0, Math.round((coords.length - 1) * fraction))
       );
+      // Very short routes only have a few points, so the 0.68 fraction can
+      // land on the mode marker itself.  The arrow then looks like part of
+      // the car or bicycle icon, so leave that spot to the icon.
+      if (Math.abs(index - middleIndex) < 2) continue;
       const start = coords[index];
       const end = coords[index + 1];
       if (!start || !end) continue;
