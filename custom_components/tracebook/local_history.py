@@ -236,7 +236,6 @@ async def build_local_day(
         state = _point_state(latitude, longitude, zones)
         if (
             dense_stream
-            and row.get("source", "live") == "live"
             and not state
             and accuracy is not None
             and accuracy > DRIFT_ACCURACY_M
@@ -432,11 +431,48 @@ def _merge_locked_snapshot(
         str(route.get("track_id")): route for route in routes
     }
     deleted = {str(key) for key in old.get("deleted_keys") or []}
+    deleted_journeys = [
+        item
+        for item in old.get("deleted_journeys") or []
+        if isinstance(item, dict)
+    ]
     merged_from = {
         str(key)
         for entry in entries
         for key in entry.get("merged_from") or []
     }
+
+    def _is_deleted_journey(entry: dict[str, Any]) -> bool:
+        if entry.get("type") != "journey":
+            return False
+        start, end = _entry_start_end(entry)
+        if start is None:
+            return False
+        for item in deleted_journeys:
+            removed_start = _parse_moment(item.get("start"))
+            removed_end = _parse_moment(item.get("end"))
+            if removed_start is None:
+                continue
+            if (
+                abs((start - removed_start).total_seconds())
+                <= _JOURNEY_MATCH_SECONDS
+            ):
+                return True
+            if removed_end is not None and end is not None:
+                overlap = (
+                    min(end, removed_end) - max(start, removed_start)
+                ).total_seconds()
+                if overlap > 0:
+                    shorter = max(
+                        1.0,
+                        min(
+                            (end - start).total_seconds(),
+                            (removed_end - removed_start).total_seconds(),
+                        ),
+                    )
+                    if overlap / shorter >= 0.5:
+                        return True
+        return False
 
     changed = False
     dynamic_fields = (
@@ -456,7 +492,7 @@ def _merge_locked_snapshot(
 
     for entry in fresh.get("entries") or []:
         key = str(entry.get("key"))
-        if key in deleted or key in merged_from:
+        if key in deleted or key in merged_from or _is_deleted_journey(entry):
             # The user removed or merged this entry; do not resurrect it.
             changed = True
             continue
@@ -547,6 +583,8 @@ def _merge_locked_snapshot(
     payload["bounds"] = _merge_bounds(old.get("bounds"), fresh.get("bounds"))
     if old.get("deleted_keys"):
         payload["deleted_keys"] = old["deleted_keys"]
+    if old.get("deleted_journeys"):
+        payload["deleted_journeys"] = old["deleted_journeys"]
     _recompute_summary(payload)
     return payload
 
@@ -677,6 +715,26 @@ def delete_visit(payload: dict[str, Any], key: str) -> bool:
     deleted = payload.setdefault("deleted_keys", [])
     if key not in deleted:
         deleted.append(key)
+    _recompute_summary(payload)
+    return True
+
+
+def delete_journey(payload: dict[str, Any], key: str) -> bool:
+    entry = _find(payload, key)
+    if entry is None or entry.get("type") != "journey":
+        return False
+    start = entry.get("start")
+    end = entry.get("end")
+    _remove(payload, key)
+    # Remember the removal: a journey is detected again when the day is
+    # rebuilt, and its key can shift slightly when the start or end moves.
+    deleted = payload.setdefault("deleted_keys", [])
+    if key not in deleted:
+        deleted.append(key)
+    deleted_journeys = payload.setdefault("deleted_journeys", [])
+    deleted_journeys.append(
+        {"key": str(key), "start": start, "end": end}
+    )
     _recompute_summary(payload)
     return True
 

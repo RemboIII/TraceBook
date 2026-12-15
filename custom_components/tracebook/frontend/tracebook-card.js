@@ -2,7 +2,7 @@
  * A Google Timeline-style day view backed by the local TraceBook archive.
  */
 
-const CARD_VERSION = "0.4.4";
+const CARD_VERSION = "0.4.5";
 
 //: Text search in the visit editor only looks this far from the visit.
 const MAX_PLACE_SEARCH_METERS = 250;
@@ -498,6 +498,9 @@ const EN_TEXT = {
   "Bezoek bijgewerkt en bevestigd": "Visit updated and confirmed",
   "Bezoek verwijderd": "Visit removed",
   "Reis bijgewerkt": "Trip updated",
+  "Reis verwijderd": "Trip removed",
+  "Deze reis verwijderen? Hij verdwijnt uit de tijdlijn.":
+    "Remove this trip? It disappears from the timeline.",
   "Reizen samengevoegd": "Trips merged",
   "Dag opnieuw opgebouwd": "Day rebuilt",
   "Dagkaart": "Day map",
@@ -3981,6 +3984,11 @@ class TraceBookCard extends HTMLElement {
 
         <div class="dt-dlg-actions">
           ${
+            this._isLocalSource()
+              ? `<button class="dt-btn dt-danger-ghost" data-action="delete-journey">Verwijderen</button>`
+              : ""
+          }
+          ${
             canMergePrevious
               ? `<button class="dt-btn" data-action="merge-journey">Samenvoegen</button>`
               : ""
@@ -4030,6 +4038,45 @@ class TraceBookCard extends HTMLElement {
     } catch (err) {
       console.error("TraceBook: reis opslaan mislukt", err);
       this._toast(err?.message || "Opslaan mislukt", "error");
+      edit.saving = false;
+      if (button) {
+        button.disabled = false;
+        button.innerHTML = original;
+      }
+    }
+  }
+
+  async _deleteJourney() {
+    if (!this._journeyEdit || this._journeyEdit.saving) return;
+    if (
+      !window.confirm(
+        translateText("Deze reis verwijderen? Hij verdwijnt uit de tijdlijn.")
+      )
+    ) {
+      return;
+    }
+    const edit = this._journeyEdit;
+    const button = this._modal.querySelector('[data-action="delete-journey"]');
+    const original = button?.innerHTML;
+    edit.saving = true;
+    if (button) {
+      button.disabled = true;
+      button.innerHTML = '<span class="dt-btnspinner"></span>Verwijderen…';
+    }
+
+    try {
+      await this._hass.callWS({
+        type: "tracebook/local_delete_journey",
+        date: this._date,
+        entity_id: this._localEntity(),
+        track_key: String(edit.entry.key),
+      });
+      this._closeModal();
+      this._toast("Reis verwijderd");
+      await this._loadDay();
+    } catch (err) {
+      console.error("TraceBook: reis verwijderen mislukt", err);
+      this._toast(err?.message || "Verwijderen mislukt", "error");
       edit.saving = false;
       if (button) {
         button.disabled = false;
@@ -4590,6 +4637,9 @@ class TraceBookCard extends HTMLElement {
         }
         case "save-journey":
           this._saveJourney();
+          return;
+        case "delete-journey":
+          this._deleteJourney();
           return;
         case "move-tail":
           this._moveJourneyPart("tail_to_next");
@@ -5702,7 +5752,7 @@ class TraceBookCard extends HTMLElement {
         padding: 8px 10px;
       }
       .dt-dlg-actions {
-        display: flex; align-items: center; gap: 8px;
+        display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
         padding: 13px 18px;
         border-top: 1px solid var(--dt-divider);
         background: color-mix(in srgb, var(--dt-bg) 48%, var(--dt-card));
