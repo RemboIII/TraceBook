@@ -83,6 +83,7 @@ def async_register_local_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, websocket_local_delete_visit)
     websocket_api.async_register_command(hass, websocket_local_merge_visits)
     websocket_api.async_register_command(hass, websocket_local_update_journey)
+    websocket_api.async_register_command(hass, websocket_local_delete_journey)
     websocket_api.async_register_command(hass, websocket_local_move_journey_part)
     websocket_api.async_register_command(hass, websocket_local_merge_journeys)
     websocket_api.async_register_command(hass, websocket_local_reset_day)
@@ -470,6 +471,35 @@ async def websocket_local_update_journey(hass: HomeAssistant, connection, msg: d
         return
     await archive.async_save_snapshot(msg["entity_id"], msg["date"], payload)
     connection.send_result(msg["id"], {"journey": entry, "day": payload})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "tracebook/local_delete_journey",
+        vol.Required("date"): str,
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("track_key"): str,
+    }
+)
+@websocket_api.async_response
+async def websocket_local_delete_journey(
+    hass: HomeAssistant, connection, msg: dict
+) -> None:
+    if not _check_access(hass, connection, msg["entity_id"], write=True):
+        _send_unauthorized(connection, msg, "Geen toegang tot deze tijdlijn")
+        return
+    archive = _archive(hass)
+    if archive is None:
+        connection.send_error(msg["id"], "archive_disabled", "Archief staat uit")
+        return
+    payload = await _mutable_day(hass, archive, msg["entity_id"], msg["date"])
+    if not local_history.delete_journey(payload, msg["track_key"]):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "Reis niet gevonden"
+        )
+        return
+    await archive.async_save_snapshot(msg["entity_id"], msg["date"], payload)
+    connection.send_result(msg["id"], {"day": payload})
 
 
 @websocket_api.websocket_command(
