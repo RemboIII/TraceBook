@@ -8,6 +8,7 @@ and journey a stable key, and keeps user edits in locked day snapshots.
 from __future__ import annotations
 
 import logging
+import statistics
 from datetime import date, datetime, time as dt_time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -28,6 +29,12 @@ from .ha_history import (
 _LOGGER = logging.getLogger(__name__)
 
 POI_RADIUS_M = 75
+
+#: A tracker that reports at least every 45 seconds gives us enough fixes to
+#: recognise stationary GPS drift.  Sparse trackers must keep every fix.
+DENSE_STREAM_MAX_INTERVAL_S = 45
+DRIFT_ACCURACY_M = 15
+DRIFT_MAX_SPEED_MPS = 0.5
 
 
 def _point_state(latitude: float, longitude: float, zones) -> str:
@@ -190,26 +197,65 @@ async def build_local_day(
 
     rows = await archive.async_points(entity_id, start.timestamp(), end.timestamp())
     zones = _zone_lookup(hass)
+    timestamps = [float(row["ts"]) for row in rows]
+    intervals = [
+        second - first
+        for first, second in zip(timestamps, timestamps[1:])
+        if second > first
+    ]
+    dense_stream = (
+        bool(intervals)
+        and statistics.median(intervals) <= DENSE_STREAM_MAX_INTERVAL_S
+    )
     points = []
     for row in rows:
-        accuracy = row.get("accuracy")
-        if accuracy is not None:
-            try:
-                if float(accuracy) > 150:
-                    # A 150 m+ fix adds jitter to short walks without adding
-                    # useful detail.
-                    continue
-            except (TypeError, ValueError):
-                pass
+        accuracy: float | None
+        try:
+            accuracy = (
+                float(row["accuracy"])
+                if row.get("accuracy") is not None
+                else None
+            )
+        except (TypeError, ValueError):
+            accuracy = None
+        if accuracy is not None and accuracy > 150:
+            # A 150 m+ fix adds jitter to short walks without adding useful
+            # detail.
+            continue
+        speed: float | None
+        try:
+            speed = (
+                float(row["speed"])
+                if row.get("speed") is not None
+                else None
+            )
+        except (TypeError, ValueError):
+            speed = None
+        latitude = float(row["lat"])
+        longitude = float(row["lon"])
+        state = _point_state(latitude, longitude, zones)
+        if (
+            dense_stream
+            and row.get("source", "live") == "live"
+            and not state
+            and accuracy is not None
+            and accuracy > DRIFT_ACCURACY_M
+            and speed is not None
+            and speed <= DRIFT_MAX_SPEED_MPS
+        ):
+            # A dense tracker can alternate good GPS fixes with stationary
+            # low-accuracy positions hundreds of metres away (fused/network
+            # drift while the phone lies still).  Outside a known zone such a
+            # fix is noise, not a trip.  Zone fixes are kept so visits stay
+            # anchored, and sparse trackers keep every point.
+            continue
         points.append(
             Point(
                 time=datetime.fromtimestamp(row["ts"], tz),
-                latitude=float(row["lat"]),
-                longitude=float(row["lon"]),
-                state=_point_state(float(row["lat"]), float(row["lon"]), zones),
-                speed=float(row["speed"])
-                if row.get("speed") is not None
-                else None,
+                latitude=latitude,
+                longitude=longitude,
+                state=state,
+                speed=speed,
             )
         )
 

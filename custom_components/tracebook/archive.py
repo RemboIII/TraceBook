@@ -286,7 +286,7 @@ class Archive:
         with self._connect() as connection:
             cursor = connection.execute(
                 """
-                SELECT ts, lat, lon, accuracy, speed, altitude, battery
+                SELECT ts, lat, lon, accuracy, speed, altitude, battery, source
                 FROM points
                 WHERE entity_id = ? AND ts >= ? AND ts <= ?
                 ORDER BY ts
