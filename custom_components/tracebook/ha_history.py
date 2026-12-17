@@ -544,6 +544,23 @@ def _step_class(speed: float) -> str:
     return "driving"
 
 
+def _device_speed_mode(points: list[Point]) -> str | None:
+    """Classify movement from the device-reported speed when available."""
+    speeds = sorted(
+        point.speed
+        for point in points
+        if point.speed is not None and point.speed > 0.5
+    )
+    if not speeds:
+        return None
+    speed_kmh = speeds[int(len(speeds) * 0.75)] * 3.6
+    if speed_kmh <= 7:
+        return "walking"
+    if speed_kmh <= 20:
+        return "cycling"
+    return "driving"
+
+
 def _split_group_by_mode(points: list[Point]) -> list[list[Point]]:
     """Split one movement group into walking/cycling/driving parts.
 
@@ -1088,11 +1105,46 @@ def _build_day(
                 continue
             distance, duration, p75 = _journey_stats(segment)
             mode = _journey_mode(distance, duration, p75)
+            if mode is not None:
+                device_mode = _device_speed_mode(segment)
+                if device_mode is not None:
+                    mode = device_mode
             if _is_station_train(segment, distance, duration, rail_clues):
                 mode = "train"
             if mode is None:
                 continue
             parts.append((segment, distance, duration, p75, mode))
+
+    # A short slow piece between two parts with the same mode is a pause
+    # (traffic lights, parking search), not a separate trip.  Absorb it into
+    # the previous part; the merge pass below then joins it with the next.
+    absorbed_parts: list[tuple[list[Point], float, float, float, str]] = []
+    for index, part in enumerate(parts):
+        if (
+            absorbed_parts
+            and index + 1 < len(parts)
+            and absorbed_parts[-1][4] == parts[index + 1][4]
+            and part[4] != absorbed_parts[-1][4]
+            and (part[0][-1].time - part[0][0].time)
+            <= timedelta(minutes=10)
+            and part[1] <= 2000
+            and (part[0][0].time - absorbed_parts[-1][0][-1].time)
+            <= timedelta(minutes=10)
+            and (parts[index + 1][0][0].time - part[0][-1].time)
+            <= timedelta(minutes=10)
+            and not any(
+                absorbed_parts[-1][0][-1].time < begin
+                and finish < parts[index + 1][0][0].time
+                for begin, finish in visit_times
+            )
+        ):
+            previous = absorbed_parts[-1]
+            combined = previous[0] + part[0]
+            distance, duration, p75 = _journey_stats(combined)
+            absorbed_parts[-1] = (combined, distance, duration, p75, previous[4])
+            continue
+        absorbed_parts.append(part)
+    parts = absorbed_parts
 
     # Short slow stretches (traffic lights, parking) can look like a different
     # mode.  Join consecutive pieces again when the final mode matches and the
@@ -1162,19 +1214,9 @@ def _build_day(
         if distance_m < JOURNEY_MIN_METERS or duration_s <= 0:
             continue
         mode = _journey_mode(distance_m, duration_s, p75)
-        device_speeds = sorted(
-            point.speed
-            for point in between
-            if point.speed is not None and point.speed > 0.5
-        )
-        if device_speeds:
-            speed_kmh = device_speeds[int(len(device_speeds) * 0.75)] * 3.6
-            if speed_kmh <= 7:
-                mode = "walking"
-            elif speed_kmh <= 20:
-                mode = "cycling"
-            else:
-                mode = "driving"
+        device_mode = _device_speed_mode(between)
+        if mode is not None and device_mode is not None:
+            mode = device_mode
         if mode is None:
             continue
         connector_parts.append((segment, distance_m, duration_s, p75, mode))
