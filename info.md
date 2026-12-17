@@ -1,6 +1,6 @@
 # TraceBook
 
-> **Version 0.4.5.**
+> **Version 0.4.6.**
 
 A Google Timeline-style day view for Home Assistant with a local SQLite
 archive. Day timeline, map, calendar, editable visits and trips, place search,

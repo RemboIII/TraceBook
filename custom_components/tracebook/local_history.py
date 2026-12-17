@@ -385,28 +385,40 @@ def _route_for(payload: dict[str, Any], key: str) -> dict[str, Any] | None:
 def _match_locked(
     entry: dict[str, Any],
     locked: list[dict[str, Any]],
+    used: set[int] | None = None,
 ) -> dict[str, Any] | None:
-    """Find the locked entry that belongs to a freshly built entry."""
+    """Find the unused locked entry that belongs to a freshly built entry."""
+    used = used or set()
     key = str(entry.get("key"))
     for candidate in locked:
+        if id(candidate) in used:
+            continue
         if candidate.get("type") != entry.get("type"):
             continue
-        if entry.get("type") == "visit" and str(candidate.get("key")) == key:
+        if str(candidate.get("key")) == key:
             return candidate
     if entry.get("type") != "journey":
         return None
     start, _ = _entry_start_end(entry)
     if start is None:
         return None
+    best: dict[str, Any] | None = None
+    best_delta: float | None = None
     for candidate in locked:
+        if id(candidate) in used:
+            continue
         if candidate.get("type") != "journey":
             continue
         other, _ = _entry_start_end(candidate)
         if other is None:
             continue
-        if abs((other - start).total_seconds()) <= _JOURNEY_MATCH_SECONDS:
-            return candidate
-    return None
+        delta = abs((other - start).total_seconds())
+        if delta <= _JOURNEY_MATCH_SECONDS and (
+            best_delta is None or delta < best_delta
+        ):
+            best = candidate
+            best_delta = delta
+    return best
 
 
 def _merge_locked_snapshot(
@@ -475,7 +487,9 @@ def _merge_locked_snapshot(
         return False
 
     changed = False
+    matched_ids: set[int] = set()
     dynamic_fields = (
+        "start",
         "end",
         "duration_minutes",
         "duration_seconds",
@@ -497,8 +511,9 @@ def _merge_locked_snapshot(
             changed = True
             continue
 
-        match = _match_locked(entry, entries)
+        match = _match_locked(entry, entries, matched_ids)
         if match is not None:
+            matched_ids.add(id(match))
             if match.get("user_merged") or match.get("merged"):
                 # A manual merge owns this time span until the user resets
                 # the day; do not split it up again.
