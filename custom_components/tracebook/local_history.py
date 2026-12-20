@@ -763,8 +763,21 @@ def merge_visits(payload: dict[str, Any], keys: list[str]) -> dict[str, Any] | N
     if len(selected) < 2:
         return None
     selected.sort(key=lambda item: item.get("start") or "")
-    first = selected[0]
-    last = selected[-1]
+    entries = sorted(
+        payload.get("entries") or [],
+        key=lambda item: str(item.get("start") or ""),
+    )
+    positions = {
+        str(entry.get("key")): index for index, entry in enumerate(entries)
+    }
+    selected_keys = [str(item.get("key")) for item in selected]
+    if any(key not in positions for key in selected_keys):
+        return None
+    first_index = min(positions[key] for key in selected_keys)
+    last_index = max(positions[key] for key in selected_keys)
+    span = entries[first_index : last_index + 1]
+    first = entries[first_index]
+    last = entries[last_index]
     durations = [max(1, int(item.get("duration_minutes") or 1)) for item in selected]
     total = sum(durations)
     first["start"] = first.get("start")
@@ -784,9 +797,23 @@ def merge_visits(payload: dict[str, Any], keys: list[str]) -> dict[str, Any] | N
     except (KeyError, TypeError, ValueError):
         first["duration_minutes"] = total
     first["user_merged"] = True
-    first["merged_from"] = [str(item.get("key")) for item in selected]
-    for entry in selected[1:]:
-        _remove(payload, entry["key"])
+    notes = [
+        str(item.get("note")).strip()
+        for item in selected
+        if str(item.get("note") or "").strip()
+    ]
+    if notes:
+        first["note"] = " ".join(dict.fromkeys(notes))
+        first["user_edited"] = True
+    # Everything between the first and last selected visit becomes part of
+    # the merged visit: other visits and the tiny trips between them.
+    first_key = str(first.get("key"))
+    merged_from = [str(entry.get("key")) for entry in span]
+    first["merged_from"] = merged_from
+    for entry in span:
+        entry_key = str(entry.get("key"))
+        if entry_key != first_key:
+            _remove(payload, entry_key)
     _recompute_summary(payload)
     return first
 

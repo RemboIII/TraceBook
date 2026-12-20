@@ -2,7 +2,7 @@
  * A Google Timeline-style day view backed by the local TraceBook archive.
  */
 
-const CARD_VERSION = "0.4.6";
+const CARD_VERSION = "0.4.7";
 
 //: Text search in the visit editor only looks this far from the visit.
 const MAX_PLACE_SEARCH_METERS = 250;
@@ -37,6 +37,15 @@ const MODES = {
     color: "#3b82f6",
     icon: "mdi:bike",
   },
+  scooter: {
+    emoji: "🛴",
+    label: "Met de elektrische step",
+    label_en: "Electric scooter",
+    short: "Step",
+    short_en: "Scooter",
+    color: "#6366f1",
+    icon: "mdi:scooter-electric",
+  },
   driving: {
     emoji: "🚗",
     label: "Met de auto",
@@ -54,6 +63,24 @@ const MODES = {
     short_en: "Bus",
     color: "#eab308",
     icon: "mdi:bus",
+  },
+  tram: {
+    emoji: "🚊",
+    label: "Met de tram",
+    label_en: "Tram",
+    short: "Tram",
+    short_en: "Tram",
+    color: "#d97706",
+    icon: "mdi:tram",
+  },
+  metro: {
+    emoji: "🚇",
+    label: "Met de metro",
+    label_en: "Metro",
+    short: "Metro",
+    short_en: "Metro",
+    color: "#a855f7",
+    icon: "mdi:subway-variant",
   },
   train: {
     emoji: "🚆",
@@ -124,8 +151,11 @@ const JOURNEY_MODE_ORDER = [
   "walking",
   "running",
   "cycling",
+  "scooter",
   "driving",
   "bus",
+  "tram",
+  "metro",
   "train",
   "flying",
   "boat",
@@ -499,8 +529,11 @@ const EN_TEXT = {
   "Bezoek verwijderd": "Visit removed",
   "Reis bijgewerkt": "Trip updated",
   "Reis verwijderd": "Trip removed",
+  "Bezoeken samengevoegd": "Visits merged",
   "Deze reis verwijderen? Hij verdwijnt uit de tijdlijn.":
     "Remove this trip? It disappears from the timeline.",
+  "Dit bezoek samenvoegen met het volgende bezoek? Tussenliggende reizen worden verwijderd.":
+    "Merge this visit with the next visit? Trips in between will be removed.",
   "Reizen samengevoegd": "Trips merged",
   "Dag opnieuw opgebouwd": "Day rebuilt",
   "Dagkaart": "Day map",
@@ -3431,6 +3464,28 @@ class TraceBookCard extends HTMLElement {
     const meta = [timeRange, fmtMinutes(visit.duration_minutes)]
       .filter(Boolean)
       .join(" · ");
+    let mergeNext = null;
+    if (this._isLocalSource() && this._data?.entries) {
+      const entries = this._data.entries;
+      const index = entries.findIndex((item) => item.key === visit.key);
+      for (let i = index + 1; i < entries.length; i++) {
+        if (entries[i].type !== "visit") continue;
+        const next = entries[i];
+        const gapMinutes =
+          (new Date(next.start).getTime() - new Date(visit.end).getTime()) /
+          60000;
+        const distance = this._distanceMeters(
+          Number(visit.latitude),
+          Number(visit.longitude),
+          Number(next.latitude),
+          Number(next.longitude)
+        );
+        if (gapMinutes >= 0 && gapMinutes <= 60 && distance <= 750) {
+          mergeNext = next;
+        }
+        break;
+      }
+    }
 
     this._modal.innerHTML = `
       <div class="dt-modal-backdrop" data-action="close-modal"></div>
@@ -3480,6 +3535,13 @@ class TraceBookCard extends HTMLElement {
           <button class="dt-btn dt-danger-ghost" data-action="decline-visit">${
             this._isLocalSource() ? "Verwijderen" : "Afwijzen"
           }</button>
+          ${
+            mergeNext
+              ? `<button class="dt-btn" data-action="merge-next-visit" title="${esc(
+                  `Samenvoegen met ${mergeNext.name || "volgend bezoek"}`
+                )}">Samenvoegen</button>`
+              : ""
+          }
           <div class="dt-spacer"></div>
           <button class="dt-btn" data-action="close-modal">Annuleren</button>
           <button class="dt-btn dt-primary" data-action="save-visit">
@@ -3722,6 +3784,50 @@ class TraceBookCard extends HTMLElement {
       if (saveButton) {
         saveButton.disabled = false;
         saveButton.innerHTML = original;
+      }
+    }
+  }
+
+  async _mergeNextVisit() {
+    if (!this._edit || this._edit.saving) return;
+    const entries = this._data?.entries || [];
+    const index = entries.findIndex((item) => item.key === this._edit.visit.key);
+    const next = entries.slice(index + 1).find((item) => item.type === "visit");
+    if (!next) return;
+    if (
+      !window.confirm(
+        translateText(
+          "Dit bezoek samenvoegen met het volgende bezoek? Tussenliggende reizen worden verwijderd."
+        )
+      )
+    ) {
+      return;
+    }
+    const edit = this._edit;
+    const button = this._modal.querySelector('[data-action="merge-next-visit"]');
+    const original = button?.innerHTML;
+    edit.saving = true;
+    if (button) {
+      button.disabled = true;
+      button.innerHTML = '<span class="dt-btnspinner"></span>Samenvoegen…';
+    }
+    try {
+      await this._hass.callWS({
+        type: "tracebook/local_merge_visits",
+        date: this._date,
+        entity_id: this._localEntity(),
+        visit_ids: [String(edit.visit.key), String(next.key)],
+      });
+      this._closeModal();
+      this._toast("Bezoeken samengevoegd");
+      await this._loadDay();
+    } catch (err) {
+      console.error("TraceBook: bezoeken samenvoegen mislukt", err);
+      this._toast(err?.message || "Samenvoegen mislukt", "error");
+      edit.saving = false;
+      if (button) {
+        button.disabled = false;
+        button.innerHTML = original;
       }
     }
   }
@@ -4674,6 +4780,9 @@ class TraceBookCard extends HTMLElement {
           return;
         case "decline-visit":
           this._declineVisit();
+          return;
+        case "merge-next-visit":
+          this._mergeNextVisit();
           return;
         default:
           break;
