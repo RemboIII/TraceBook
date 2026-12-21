@@ -2,7 +2,7 @@
  * A Google Timeline-style day view backed by the local TraceBook archive.
  */
 
-const CARD_VERSION = "0.4.7";
+const CARD_VERSION = "0.4.8";
 
 //: Text search in the visit editor only looks this far from the visit.
 const MAX_PLACE_SEARCH_METERS = 250;
@@ -3000,6 +3000,7 @@ class TraceBookCard extends HTMLElement {
       selectedKeys.add(entry.key);
       for (const routeKey of entry.route_keys || []) selectedKeys.add(routeKey);
       for (const trackId of entry.track_ids || [entry.track_id]) {
+        selectedKeys.add(String(trackId));
         selectedKeys.add(`journey-${trackId}`);
       }
     }

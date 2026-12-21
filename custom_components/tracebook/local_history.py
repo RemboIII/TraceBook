@@ -347,13 +347,35 @@ def _routes_for_entry(
         ids.add(str(track_id))
     for route_key in entry.get("route_keys") or []:
         ids.add(str(route_key))
+    entry_start, entry_end = _entry_start_end(entry)
     result = []
+    seen: set[int] = set()
     for route in payload.get("routes") or []:
         if (
             str(route.get("track_id")) in ids
             or str(route.get("key")) in ids
             or str(route.get("entry_key")) in ids
         ):
+            seen.add(id(route))
+            result.append(route)
+            continue
+        if (
+            entry.get("type") != "journey"
+            or entry_start is None
+            or entry_end is None
+        ):
+            continue
+        # Older merged journeys could be missing a route id.  Every route
+        # that lies inside the journey's time span belongs to that trip.
+        route_start = _parse_moment(route.get("start"))
+        route_end = _parse_moment(route.get("end"))
+        if route_start is None or route_end is None:
+            continue
+        if (
+            route_start >= entry_start - timedelta(seconds=1)
+            and route_end <= entry_end + timedelta(seconds=1)
+        ):
+            seen.add(id(route))
             result.append(route)
     return result
 
@@ -827,10 +849,20 @@ def update_journey(
     entry = _find(payload, key)
     if entry is None or entry.get("type") != "journey":
         return None
+    routes = _routes_for_entry(payload, entry)
+    # Heal older merged trips whose track_ids were incomplete so the map can
+    # select and recolour every part of the trip.
+    track_ids = entry.setdefault("track_ids", [])
+    if entry.get("track_id") is not None and str(entry["track_id"]) not in track_ids:
+        track_ids.append(str(entry["track_id"]))
+    for route in routes:
+        for identifier in (route.get("track_id"), route.get("key")):
+            if identifier is not None and str(identifier) not in track_ids:
+                track_ids.append(str(identifier))
     if mode:
         entry["mode"] = mode
         entry["color"] = MODE_COLORS.get(mode, MODE_COLORS["unknown"])
-        for route in _routes_for_entry(payload, entry):
+        for route in routes:
             _set_route_mode(route, entry["mode"], entry["color"])
     if note is not None:
         entry["note"] = note
@@ -862,11 +894,16 @@ def merge_journeys(payload: dict[str, Any], keys: list[str]) -> dict[str, Any] |
     # journey through its track ids.
     first["track_ids"] = []
     for item in selected:
-        for identifier in [
+        identifiers = [
             item.get("key"),
             item.get("track_id"),
             *(item.get("track_ids") or []),
-        ]:
+        ]
+        for route in _routes_for_entry(payload, item):
+            identifiers.extend(
+                [route.get("track_id"), route.get("key")]
+            )
+        for identifier in identifiers:
             if identifier is not None and str(identifier) not in first["track_ids"]:
                 first["track_ids"].append(str(identifier))
     first["note"] = " ".join(
